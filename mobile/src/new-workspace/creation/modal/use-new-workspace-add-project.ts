@@ -6,12 +6,16 @@ import { useHostDisplay } from '../../../host-descriptors/use-host-display'
 import type { AddProjectWay } from '../../../project-admission/AddProjectChoices'
 import { useAddProjectFlow } from '../../../project-admission/use-add-project-flow'
 import { useAddProjectBackClaim } from '../../../project-admission/use-add-project-back-claim'
-import { useProjectAdmissionHosts } from '../../../project-admission/use-project-admission-hosts'
+import {
+  useProjectAdmissionHosts,
+  type ProjectAdmissionHost
+} from '../../../project-admission/use-project-admission-hosts'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import type { MobileWorkspaceRepo } from '../forms/new-worktree-modal-types'
 import { isAddProjectView, type NewWorktreeDrawerView } from './use-new-worktree-drawer-navigation'
 import type { AddProjectPage } from '../../../project-admission/add-project-flow-types'
 import { useKeptByKey } from '../../../hooks/use-kept-by-key'
+import { useNewWorkspaceGroupPick } from './use-new-workspace-group-target'
 
 const NO_CAPABILITIES: readonly string[] = []
 const NO_SERVER_CLIENTS: ReadonlyMap<ExecutionHostId, RpcClient> = new Map()
@@ -44,6 +48,8 @@ export function useNewWorkspaceAddProject(args: {
   serverClients: ReadonlyMap<ExecutionHostId, RpcClient> | undefined
   hostLabelById: ReadonlyMap<ExecutionHostId, string> | undefined
   admitRepo: (repo: MobileWorkspaceRepo, executionHost?: ExecutionHostId) => unknown
+  /** Every listed repo, for the groups' project counts. */
+  repos: readonly MobileWorkspaceRepo[]
   /** The form drawer's settled view (formContentView): during a transition, the one it is leaving. */
   drawerView: NewWorktreeDrawerView
   transitionDrawer: (view: Exclude<NewWorktreeDrawerView, 'transition'>) => void
@@ -104,5 +110,29 @@ export function useNewWorkspaceAddProject(args: {
     setOpened(true)
     flow.open(way)
   }
-  return { flow, hosts, available: hosts.length > 0, open }
+  // Groups list on the paired computer and every server it relays once it takes projects itself: a server
+  // too old for folderWorkspace.create refuses the create, which says so.
+  const paired = hosts[0]?.key === 'paired' ? hosts[0] : null
+  const serverClients = args.serverClients ?? NO_SERVER_CLIENTS
+  const groupHosts = useMemo<ProjectAdmissionHost[]>(
+    () =>
+      paired
+        ? [
+            paired,
+            ...[...serverClients].map(([id, client]) => ({
+              key: id,
+              executionHost: id,
+              client,
+              label: serverLabels.get(id) ?? id
+            }))
+          ]
+        : [],
+    [paired, serverClients, serverLabels]
+  )
+  const groupPick = useNewWorkspaceGroupPick({
+    hosts: groupHosts,
+    active: args.visible,
+    repos: args.repos
+  })
+  return { flow, groupPick, available: hosts.length > 0, open }
 }
