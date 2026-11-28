@@ -20,6 +20,7 @@ import { runtimeTidyUpRunner } from './bot-memory-tidy-up-runtime'
 
 const LOOK_TURNED_OFF = `Look around turned off: the last ${LOOK_FAILURES_TO_TURN_OFF} looks failed. Turn it back on in Settings.`
 import { watchBotTurnEnds } from './bot-run-turn-watch'
+import { botAskRechecksEnabled, runtimeAskRechecks } from './bot-item-ask-recheck-runtime'
 
 const runners = new WeakMap<object, BotLookAroundRunner>()
 const continuedLookWatches = new WeakSet<object>()
@@ -111,6 +112,12 @@ export function bindLookAroundToAutomations(
       .then(() => runtimeLookAroundRunner(runtime).tick())
       .catch((error: unknown) => console.warn('[bots] look-around tick failed', error))
   })
+  // Question re-checks check their wakes at start, before any is handed over; off by default.
+  if (botAskRechecksEnabled()) {
+    void Promise.resolve()
+      .then(() => runtimeAskRechecks(runtime).start())
+      .catch((error: unknown) => console.warn('[bots] question re-check start failed', error))
+  }
   // Deferred so a failure here, even building a runner, never stops the scheduler's own tick.
   service.onTick = () => {
     void Promise.resolve()
@@ -123,5 +130,11 @@ export function bindLookAroundToAutomations(
     void Promise.resolve()
       .then(() => runtime.botItems.usageLimitTick(Date.now()))
       .catch((error: unknown) => console.warn('[bots] usage-limit tick failed', error))
+    // An item question unanswered for an hour wakes its bot's Home Chat once, when switched on.
+    if (botAskRechecksEnabled()) {
+      void Promise.resolve()
+        .then(() => runtimeAskRechecks(runtime).tick(Date.now()))
+        .catch((error: unknown) => console.warn('[bots] question re-check tick failed', error))
+    }
   }
 }
