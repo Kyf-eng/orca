@@ -1657,7 +1657,8 @@
       "startFrom": "Başlangıç noktası",
       "loadingProjects": "Projeler yükleniyor…",
       "newWorkspace": "Yeni çalışma alanı",
-      "create": "Oluştur"
+      "create": "Oluştur",
+      "noProjectsYet": "Henüz proje yok"
     },
     "newWorktreeModal": {
       "remoteRepository": "Uzak repository"
@@ -1665,7 +1666,8 @@
     "newWorktreeModalDrawers": {
       "agent": "Ajan",
       "project": "Proje",
-      "runOn": "Çalıştırma yeri"
+      "runOn": "Çalıştırma yeri",
+      "addProject": "Proje ekle…"
     },
     "newWorktreeProjectTargetFields": {
       "project": "Proje",
@@ -8755,5 +8757,28 @@
     "enclosingFolder": "Üst klasör",
     "chooseADrive": "Bir sürücü seçin",
     "selectFolder": "Klasör seç"
+  },
+  "projectAdmission": {
+    "openFolder": "Klasör aç",
+    "cloneFromUrl": "URL'den klonla",
+    "newRepository": "Yeni depo",
+    "addRepo": "“{{name}}” ekle",
+    "addAsFolder": "“{{name}}” klasör olarak ekle",
+    "addProject": "Proje ekle",
+    "computer": "Bilgisayar",
+    "cloningName": "{{name}} klonlanıyor",
+    "cloneRepository": "Depoyu klonla",
+    "clone": "Klonla",
+    "cloningElapsed": "Klonlanıyor… {{elapsed}}",
+    "cloneFailed": "{{name}} klonlanamadı",
+    "editUrl": "URL'yi düzenle",
+    "repositoryUrl": "Depo URL'si",
+    "name": "Ad",
+    "into": "Konum",
+    "cloneTargetTaken": "{{path}} zaten var. Adı değiştirin.",
+    "clonesTo": "{{path}} konumuna klonlanır",
+    "create": "Oluştur",
+    "in": "Konum",
+    "createsWithGit": "{{path}} Git ile oluşturulur."
   }
 }
