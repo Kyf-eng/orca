@@ -7178,8 +7178,6 @@
       "leftMoved": "{{reason}} {{name}} ist jetzt unter {{bot}}; verschiebe es über sein Menü zurück."
     },
     "import": {
-      "onHost": "Auf {{host}}",
-      "selectFolder": "Ordner auswählen",
       "oldBot": "Alter Bot",
       "importedAs": "bereits importiert als {{bot}}",
       "defaultProfile": "Standardprofil",
@@ -7202,8 +7200,6 @@
       "update": "{{bot}} aktualisieren",
       "updateDraft": "Übernimm alles Neue von {{name}} aus {{app}}.",
       "keysStay": "Schlüssel und Logins bleiben zurück",
-      "chooseFolderTitle": "Ordner auswählen",
-      "loadingFolders": "Ordner werden geladen…",
       "lookingOn": "Suche auf {{host}}…",
       "foundOn": "{{count}} auf {{host}} gefunden",
       "copyAgain": "Erneut kopieren",
@@ -7213,7 +7209,6 @@
       "chooseFolderRow": "Ordner auswählen…",
       "nudgeOne": "Wir haben einen Bot in {{app}} gefunden.",
       "nudgeMany": "Wir haben {{count}} Bots in {{app}} gefunden.",
-      "noFolders": "Keine Ordner",
       "more": "Weitere Aktionen",
       "makeNew": "Stattdessen neuen Bot erstellen"
     },
@@ -8327,5 +8322,15 @@
     "headerMissing": "{{header}} ausfüllen, um diesen Server hinzuzufügen.",
     "servers": "Server",
     "unreadable": "Gespeicherte Anmeldung oder Schlüssel lässt sich nicht öffnen. Erneut anmelden."
+  },
+  "hostFolders": {
+    "chooseFolderTitle": "Ordner auswählen",
+    "onHost": "Auf {{host}}",
+    "loadingFolders": "Ordner werden geladen…",
+    "noFolders": "Keine Ordner",
+    "computer": "Computer",
+    "enclosingFolder": "Übergeordneter Ordner",
+    "chooseADrive": "Laufwerk wählen",
+    "selectFolder": "Ordner auswählen"
   }
 }
