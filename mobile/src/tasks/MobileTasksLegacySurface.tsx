@@ -59,6 +59,8 @@ import {
   renderMobileTasksProjectDetailDrawer
 } from './project-board/mobile-tasks-project-detail-drawer'
 import { MobileTasksItemDetailPush } from './item-detail/mobile-tasks-item-detail-push'
+import { AddProjectDrawers } from '../project-admission/AddProjectDrawers'
+import { useMobileTasksAddProject } from './project-board/use-mobile-tasks-add-project'
 
 export function MobileTasksLegacySurface({ model }: { model: ConnectionPresentationModel }) {
   const colorScheme = useMobileColorScheme()
@@ -66,6 +68,7 @@ export function MobileTasksLegacySurface({ model }: { model: ConnectionPresentat
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const [bottomBarHeight, setBottomBarHeight] = useState(0)
+  const addProject = useMobileTasksAddProject(model)
   const {
     error,
     githubMode,
@@ -228,7 +231,9 @@ export function MobileTasksLegacySurface({ model }: { model: ConnectionPresentat
 
         {renderMobileTasksOrcaYamlTrustDrawer(model)}
 
-        {renderMobileTasksProjectMissingRepoDrawer(model)}
+        {renderMobileTasksProjectMissingRepoDrawer(model, addProject)}
+
+        <AddProjectDrawers flow={addProject.flow} visible={addProject.visible} />
 
         {renderMobileTasksProjectDetailDrawer(model)}
 
