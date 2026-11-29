@@ -21,9 +21,11 @@ export async function removeSshHostAndWorkspaces(args: {
   clearWorkspaces: (() => Promise<ClearSshHostWorkspacesResult>) | null
   /** Checked once the lease is granted; true drops the lease before any workspace is touched. */
   isCancelled: () => boolean
+  /** The point of no return: workspaces are about to be forgotten. */
+  onCleanupStart: () => void
   api: SshHostRemovalApi
 }): Promise<SshHostRemovalResult> {
-  const { targetId, clearWorkspaces, isCancelled, api } = args
+  const { targetId, clearWorkspaces, isCancelled, onCleanupStart, api } = args
   if (!clearWorkspaces) {
     await api.removeTarget({ id: targetId })
     return { removed: true }
@@ -34,6 +36,7 @@ export async function removeSshHostAndWorkspaces(args: {
     if (isCancelled()) {
       return { removed: false, cancelled: true }
     }
+    onCleanupStart()
     // Once started, cleanup runs to its end under the lease: stopping midway would strand the host.
     const { failedIds } = await clearWorkspaces()
     // Keep the host if workspace cleanup fails so stranded rows remain reachable for retry.
@@ -45,9 +48,20 @@ export async function removeSshHostAndWorkspaces(args: {
     return { removed: true }
   } finally {
     if (!removed) {
-      // Also covers a commit that failed before main decided; main ignores a lease already decided,
-      // and frees the host itself when this window goes away.
-      void api.releaseRemoveTargetLease({ leaseId }).catch(() => undefined)
+      // Also covers a commit that failed before main decided; main ignores a lease already decided.
+      await releaseLease(api, leaseId)
+    }
+  }
+}
+
+/** Waits for main to acknowledge, so a retry right after is admitted; retries one dropped call. */
+async function releaseLease(api: SshHostRemovalApi, leaseId: string): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await api.releaseRemoveTargetLease({ leaseId })
+      return
+    } catch {
+      // Retried once; past that, main still frees the host when this window goes away.
     }
   }
 }

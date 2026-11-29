@@ -288,4 +288,13 @@ describe('leasing an SSH host removal before workspace cleanup', () => {
     await connect
     expect(connectResumed).toBe(true)
   })
+
+  it('keeps an accepted delete when a release follows a lost commit reply', async () => {
+    seedDirectTarget()
+    const { leaseId } = await acquire()
+
+    await commit(leaseId)
+    release(leaseId)
+    expect(mocks.targets.has('ssh-1')).toBe(false)
+  })
 })

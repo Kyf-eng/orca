@@ -24,7 +24,13 @@ describe('removeSshHostAndWorkspaces', () => {
     const clearWorkspaces = vi.fn(async () => ({ failedIds: [] }))
 
     await expect(
-      removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces, isCancelled: never, api })
+      removeSshHostAndWorkspaces({
+        targetId: 'ssh-1',
+        clearWorkspaces,
+        isCancelled: never,
+        onCleanupStart: vi.fn(),
+        api
+      })
     ).rejects.toBe(MANAGED_HOST_REFUSAL)
     expect(clearWorkspaces).not.toHaveBeenCalled()
     expect(api.removeTarget).not.toHaveBeenCalled()
@@ -47,7 +53,13 @@ describe('removeSshHostAndWorkspaces', () => {
     })
 
     await expect(
-      removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces, isCancelled: never, api })
+      removeSshHostAndWorkspaces({
+        targetId: 'ssh-1',
+        clearWorkspaces,
+        isCancelled: never,
+        onCleanupStart: vi.fn(),
+        api
+      })
     ).resolves.toEqual({ removed: true })
     expect(order).toEqual(['lease', 'clear', 'remove'])
     expect(api.removeTarget).toHaveBeenCalledWith({ id: 'ssh-1', leaseId: 'lease-1' })
@@ -61,6 +73,7 @@ describe('removeSshHostAndWorkspaces', () => {
       removeSshHostAndWorkspaces({
         targetId: 'ssh-1',
         isCancelled: never,
+        onCleanupStart: vi.fn(),
         clearWorkspaces: async () => ({ failedIds: ['wt-1'] }),
         api
       })
@@ -77,6 +90,7 @@ describe('removeSshHostAndWorkspaces', () => {
       removeSshHostAndWorkspaces({
         targetId: 'ssh-1',
         isCancelled: never,
+        onCleanupStart: vi.fn(),
         clearWorkspaces: async () => {
           throw failure
         },
@@ -93,6 +107,7 @@ describe('removeSshHostAndWorkspaces', () => {
       targetId: 'ssh-1',
       clearWorkspaces: null,
       isCancelled: never,
+      onCleanupStart: vi.fn(),
       api
     })
     expect(api.acquireRemoveTargetLease).not.toHaveBeenCalled()
@@ -101,6 +116,7 @@ describe('removeSshHostAndWorkspaces', () => {
 
   it('drops a lease granted after the dialog went away, touching no workspace', async () => {
     const api = fakeApi()
+    const onCleanupStart = vi.fn()
     const clearWorkspaces = vi.fn(async () => ({ failedIds: [] }))
 
     await expect(
@@ -108,10 +124,12 @@ describe('removeSshHostAndWorkspaces', () => {
         targetId: 'ssh-1',
         clearWorkspaces,
         isCancelled: () => true,
+        onCleanupStart,
         api
       })
     ).resolves.toEqual({ removed: false, cancelled: true })
     expect(clearWorkspaces).not.toHaveBeenCalled()
+    expect(onCleanupStart).not.toHaveBeenCalled()
     expect(api.removeTarget).not.toHaveBeenCalled()
     expect(api.releaseRemoveTargetLease).toHaveBeenCalledWith({ leaseId: 'lease-1' })
   })
@@ -128,10 +146,31 @@ describe('removeSshHostAndWorkspaces', () => {
       removeSshHostAndWorkspaces({
         targetId: 'ssh-1',
         isCancelled: never,
+        onCleanupStart: vi.fn(),
         clearWorkspaces: async () => ({ failedIds: [] }),
         api
       })
     ).rejects.toBe(dropped)
     expect(api.releaseRemoveTargetLease).toHaveBeenCalledWith({ leaseId: 'lease-1' })
+  })
+
+  it('waits for main to acknowledge the release, retrying one rejected call', async () => {
+    const releaseRemoveTargetLease = vi
+      .fn<SshHostRemovalApi['releaseRemoveTargetLease']>()
+      .mockRejectedValueOnce(new Error('IPC dropped'))
+      .mockResolvedValueOnce(undefined)
+    const api = fakeApi({ releaseRemoveTargetLease })
+
+    await expect(
+      removeSshHostAndWorkspaces({
+        targetId: 'ssh-1',
+        isCancelled: never,
+        onCleanupStart: vi.fn(),
+        clearWorkspaces: async () => ({ failedIds: ['wt-1'] }),
+        api
+      })
+    ).resolves.toEqual({ removed: false, failedIds: ['wt-1'] })
+    // Both calls settled before the result, so a retry right after is admitted.
+    expect(releaseRemoveTargetLease).toHaveBeenCalledTimes(2)
   })
 })

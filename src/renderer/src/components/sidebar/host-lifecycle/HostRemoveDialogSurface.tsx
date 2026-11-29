@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/class-names'
@@ -44,20 +44,33 @@ export type HostRemoveDialogProps = {
   target: NonNullable<HostRemovalTarget> | { kind: 'wsl'; environmentId: string }
 }
 
+/** `acquiring`: waiting on main's removal lease, nothing touched yet; `running`: past that point. */
+type RemovalPhase = 'idle' | 'acquiring' | 'running'
+
 export function HostRemoveDialog(props: HostRemoveDialogProps): React.JSX.Element {
-  const [busy, setBusy] = useState(false)
+  const [phase, setPhase] = useState<RemovalPhase>('idle')
+  // Set by a dismissal while the lease is pending, so a late grant is dropped untouched.
+  const cancelledRef = useRef(false)
+  const requestOpenChange = (open: boolean): void => {
+    // A running removal finishes before the dialog can close (Escape, backdrop or Cancel).
+    if (!open && phase === 'running') {
+      return
+    }
+    if (!open) {
+      cancelledRef.current = true
+    }
+    props.onOpenChange(open)
+  }
   return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(open) => {
-        // A running removal finishes before the dialog can close (Escape, backdrop or close).
-        if (open || !busy) {
-          props.onOpenChange(open)
-        }
-      }}
-    >
+    <Dialog open={props.open} onOpenChange={requestOpenChange}>
       <DialogContent surface="security" className="sm:max-w-md">
-        <HostRemoveDialogBody {...props} busy={busy} setBusy={setBusy} />
+        <HostRemoveDialogBody
+          {...props}
+          phase={phase}
+          setPhase={setPhase}
+          cancelledRef={cancelledRef}
+          onDismiss={() => requestOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -70,12 +83,17 @@ function HostRemoveDialogBody({
   hostId,
   label,
   target,
-  busy,
-  setBusy
+  phase,
+  setPhase,
+  cancelledRef,
+  onDismiss
 }: HostRemoveDialogProps & {
-  busy: boolean
-  setBusy: (busy: boolean) => void
+  phase: RemovalPhase
+  setPhase: (phase: RemovalPhase) => void
+  cancelledRef: React.MutableRefObject<boolean>
+  onDismiss: () => void
 }): React.JSX.Element {
+  const busy = phase !== 'idle'
   const t = useTranslate()
   // Keep workspaces by default; destructive remote removal requires explicit Advanced opt-in.
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -134,7 +152,9 @@ function HostRemoveDialogBody({
     if (busy || target.kind === 'runtime') {
       return
     }
-    setBusy(true)
+    cancelledRef.current = false
+    const leased = target.kind === 'ssh' && deleteWorkspaces && sshResolution !== null
+    setPhase(leased ? 'acquiring' : 'running')
     await runWithFinally(
       async () => {
         try {
@@ -152,7 +172,8 @@ function HostRemoveDialogBody({
                   ? () => clearSshHostWorkspaces(sshResolution, confirmedDiscards)
                   : null,
               // Settings closing under the dialog must not start a cleanup nobody can see.
-              isCancelled: () => !mountedRef.current,
+              isCancelled: () => cancelledRef.current || !mountedRef.current,
+              onCleanupStart: () => setPhase('running'),
               api: window.api.ssh
             })
             if ('cancelled' in result) {
@@ -185,7 +206,7 @@ function HostRemoveDialogBody({
           )
         }
       },
-      () => setBusy(false)
+      () => setPhase('idle')
     )
   }
 
@@ -285,7 +306,7 @@ function HostRemoveDialogBody({
       <RemovalUnsavedFilesNotice targets={unsavedTargets} enabled={open} />
 
       <DialogFooter className="gap-2 sm:gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+        <Button type="button" variant="outline" disabled={phase === 'running'} onClick={onDismiss}>
           {t('auto.components.sidebar.HostRemoveDialog.6f7a8b9c0d', 'Cancel')}
         </Button>
         {target.kind === 'runtime' ? (
