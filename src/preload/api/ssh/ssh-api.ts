@@ -20,7 +20,11 @@ export type SshApi = {
   listRemovedTargetLabels: () => Promise<Record<string, string>>
   addTarget: (args: { target: SshTargetCreateInput }) => Promise<SshTargetAddResult>
   updateTarget: (args: { id: string; updates: SshTargetUpdateInput }) => Promise<SshTarget>
-  removeTarget: (args: { id: string }) => Promise<void>
+  /** `leaseId`: delete under a lease from acquireRemoveTargetLease, skipping the recheck it passed. */
+  removeTarget: (args: { id: string; leaseId?: string }) => Promise<void>
+  /** Rejects with main's refusal; else holds the host for removeTarget until released or expired. */
+  acquireRemoveTargetLease: (args: { id: string }) => Promise<{ leaseId: string }>
+  releaseRemoveTargetLease: (args: { leaseId: string }) => Promise<void>
   importConfig: (args?: { reAdopt?: boolean }) => Promise<SshConfigImportResult>
   listConfigHosts: (args?: SshConfigHostListArgs) => Promise<SshConfigHostListResult>
   resolveConfigHost: (args: { alias: string }) => Promise<SshConfigHostResolution | null>

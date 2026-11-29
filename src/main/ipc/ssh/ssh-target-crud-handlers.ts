@@ -35,6 +35,11 @@ import { runTargetLifecycle, targetLifecycleInFlight } from './ssh-target-lifecy
 import { fingerprintRuntimeSshTarget } from '../../ssh/runtime-access/runtime-ssh-target-fingerprint'
 import { removeRegisteredSshTarget } from './ssh-session-teardown'
 import {
+  acquireSshTargetRemovalLease,
+  commitSshTargetRemovalLease,
+  releaseSshTargetRemovalLease
+} from './ssh-target-removal-lease'
+import {
   requestDesktopBrowserBridgeReconcile,
   setDesktopBrowserBridgeHostStopped
 } from '../browser/desktop-browser-bridge-reconcile'
@@ -182,16 +187,34 @@ function updateSshTarget(id: string, updates: SshTargetUpdateInput): SshTarget |
   return updated
 }
 
-async function removeSshTarget(id: string): Promise<void> {
+function assertRemovalNotRefusedNow(id: string): void {
   assertNotRuntimeOwned(id, 'removed')
   const target = getSshTargetRegistryStore()!.getTarget(id)
   // Queueing would wait out a whole deploy; a claim still being worked on is not abandoned.
   if (target && isManagedOrcadSshTarget(target) && targetLifecycleInFlight.has(id)) {
     throw managedServerHostRemovalError()
   }
-  // Rechecked for every host: a deploy queued ahead can claim one that is direct right now.
-  await removeRegisteredSshTarget(id, () => assertNotManagedServerHost(id))
+}
+
+/** Lease `leaseId` deletes under the turn that already passed the checks; without one they rerun. */
+async function removeSshTarget(id: string, leaseId?: string): Promise<void> {
+  if (!leaseId || !(await commitSshTargetRemovalLease(leaseId, id))) {
+    assertRemovalNotRefusedNow(id)
+    // Rechecked for every host: a deploy queued ahead can claim one that is direct right now.
+    await removeRegisteredSshTarget(id, () => assertNotManagedServerHost(id))
+  }
   requestDesktopBrowserBridgeReconcile()
+}
+
+/** Refuses before the renderer's irreversible workspace cleanup, then holds the host until the delete. */
+async function acquireRemoveSshTargetLease(id: string): Promise<{ leaseId: string }> {
+  assertRemovalNotRefusedNow(id)
+  const leaseId = await acquireSshTargetRemovalLease({
+    targetId: id,
+    remove: (prepare) => removeRegisteredSshTarget(id, prepare),
+    check: () => assertNotManagedServerHost(id)
+  })
+  return { leaseId }
 }
 
 export function registerSshTargetCrudHandlers(handle: RegisterSshRequest): void {
@@ -212,7 +235,17 @@ export function registerSshTargetCrudHandlers(handle: RegisterSshRequest): void 
     updateSshTarget(args.id, args.updates)
   )
 
-  handle('ssh:removeTarget', (args: { id: string }) => removeSshTarget(args.id))
+  handle('ssh:removeTarget', (args: { id: string; leaseId?: string }) =>
+    removeSshTarget(args.id, args.leaseId)
+  )
+
+  handle('ssh:acquireRemoveTargetLease', (args: { id: string }) =>
+    acquireRemoveSshTargetLease(args.id)
+  )
+
+  handle('ssh:releaseRemoveTargetLease', (args: { leaseId: string }) =>
+    releaseSshTargetRemovalLease(args.leaseId)
+  )
 
   handle('ssh:importConfig', async (args?: { reAdopt?: boolean }) => {
     const { targets, repoReadoptions } =

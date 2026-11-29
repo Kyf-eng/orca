@@ -32,8 +32,14 @@ export const sshApi = {
   updateTarget: (args: { id: string; updates: SshTargetUpdateInput }): Promise<SshTarget> =>
     ipcRenderer.invoke('ssh:updateTarget', args),
 
-  removeTarget: (args: { id: string }): Promise<void> =>
+  removeTarget: (args: { id: string; leaseId?: string }): Promise<void> =>
     ipcRenderer.invoke('ssh:removeTarget', args),
+
+  acquireRemoveTargetLease: (args: { id: string }): Promise<{ leaseId: string }> =>
+    ipcRenderer.invoke('ssh:acquireRemoveTargetLease', args),
+
+  releaseRemoveTargetLease: (args: { leaseId: string }): Promise<void> =>
+    ipcRenderer.invoke('ssh:releaseRemoveTargetLease', args),
 
   importConfig: (args?: { reAdopt?: boolean }): Promise<SshConfigImportResult> =>
     ipcRenderer.invoke('ssh:importConfig', args),

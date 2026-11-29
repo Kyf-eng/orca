@@ -158,6 +158,9 @@ export function createSshApi(): NonNullable<Partial<PreloadApi>['ssh']> {
     updateTarget: () =>
       Promise.reject(new Error('SSH target management is unavailable in the web client.')),
     removeTarget: () => Promise.resolve(),
+    acquireRemoveTargetLease: () =>
+      Promise.reject(new Error('SSH target management is unavailable in the web client.')),
+    releaseRemoveTargetLease: () => Promise.resolve(),
     importConfig: () => Promise.resolve({ targets: [], repoReadoptions: [] }),
     listConfigHosts: () =>
       Promise.resolve({

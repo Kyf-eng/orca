@@ -27,6 +27,7 @@ import { clearHostRename } from './host-rename-remove'
 import type { HostRemovalTarget } from './host-rename-remove'
 import { resolveSshHostRemoval } from './ssh-host-remove-resolution'
 import { clearSshHostWorkspaces } from './ssh-host-remove-workspaces'
+import { removeSshHostAndWorkspaces } from './ssh-host-removal'
 import { removeWslHost } from './wsl-host-removal'
 import {
   selectDetectedWorktreesByRepo,
@@ -129,29 +130,31 @@ function HostRemoveDialogBody({
     await runWithFinally(
       async () => {
         try {
-          if (target.kind === 'ssh' && deleteWorkspaces && sshResolution) {
-            const { failedIds } = await clearSshHostWorkspaces(
-              sshResolution,
-              confirmUnsavedDiscard(useAppStore.getState, unsavedTargets)
-            )
-            // Keep the host if workspace cleanup fails so stranded rows remain reachable for retry.
-            if (failedIds.length > 0) {
-              toast.error(
-                t(
-                  'auto.components.sidebar.HostRemoveDialog.workspacesFailed',
-                  'Could not remove {{count}} of this host’s workspaces. The host was kept so you can retry.',
-                  { count: failedIds.length }
-                )
-              )
-              return
-            }
-          }
           if (target.kind === 'wsl') {
             await removeWslHost(target.environmentId)
             dropOverridesForHost()
           } else {
-            // Main refuses a managed server's host, and on success clears the target's live state and rename.
-            await window.api.ssh.removeTarget({ id: target.targetId })
+            const confirmedDiscards = confirmUnsavedDiscard(useAppStore.getState, unsavedTargets)
+            // Main refuses a managed server's host before any workspace is forgotten, and on
+            // success clears the target's live state and rename.
+            const result = await removeSshHostAndWorkspaces({
+              targetId: target.targetId,
+              clearWorkspaces:
+                deleteWorkspaces && sshResolution
+                  ? () => clearSshHostWorkspaces(sshResolution, confirmedDiscards)
+                  : null,
+              api: window.api.ssh
+            })
+            if (!result.removed) {
+              toast.error(
+                t(
+                  'auto.components.sidebar.HostRemoveDialog.workspacesFailed',
+                  'Could not remove {{count}} of this host’s workspaces. The host was kept so you can retry.',
+                  { count: result.failedIds.length }
+                )
+              )
+              return
+            }
           }
           if (mountedRef.current) {
             onOpenChange(false)
