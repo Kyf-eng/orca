@@ -5992,7 +5992,7 @@
         "discard": "Descartar",
         "mayHaveArrived": "Puede que haya llegado.",
         "replyingTo": "En respuesta a: {{question}}. Ir a la pregunta",
-        "withdrew": "retiró la pregunta"
+        "withdrew": "· Pregunta retirada"
       },
       "comment": {
         "replyingTo": "En respuesta a:",
