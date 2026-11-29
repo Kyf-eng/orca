@@ -1,16 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  removeSshHostAndWorkspaces,
-  SSH_HOST_REMOVAL_LEASE_RENEW_MS,
-  type SshHostRemovalApi
-} from './ssh-host-removal'
+import { removeSshHostAndWorkspaces, type SshHostRemovalApi } from './ssh-host-removal'
 
 const MANAGED_HOST_REFUSAL = new Error('Orca runs on this host.')
 
 function fakeApi(overrides: Partial<SshHostRemovalApi> = {}): SshHostRemovalApi {
   return {
     acquireRemoveTargetLease: vi.fn(async () => ({ leaseId: 'lease-1' })),
-    renewRemoveTargetLease: vi.fn(async () => true),
     releaseRemoveTargetLease: vi.fn(async () => undefined),
     removeTarget: vi.fn(async () => undefined),
     ...overrides
@@ -93,53 +88,5 @@ describe('removeSshHostAndWorkspaces', () => {
     await removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces: null, api })
     expect(api.acquireRemoveTargetLease).not.toHaveBeenCalled()
     expect(api.removeTarget).toHaveBeenCalledWith({ id: 'ssh-1' })
-  })
-
-  it('renews the lease while cleanup outlasts main expiry', async () => {
-    vi.useFakeTimers()
-    try {
-      const api = fakeApi()
-      let finishCleanup!: () => void
-      const removal = removeSshHostAndWorkspaces({
-        targetId: 'ssh-1',
-        clearWorkspaces: () =>
-          new Promise((resolve) => (finishCleanup = () => resolve({ failedIds: [] }))),
-        api
-      })
-      await vi.advanceTimersByTimeAsync(SSH_HOST_REMOVAL_LEASE_RENEW_MS * 6)
-      expect(api.renewRemoveTargetLease).toHaveBeenCalledTimes(6)
-      expect(api.renewRemoveTargetLease).toHaveBeenCalledWith({ leaseId: 'lease-1' })
-
-      finishCleanup()
-      await expect(removal).resolves.toEqual({ removed: true })
-      await vi.advanceTimersByTimeAsync(SSH_HOST_REMOVAL_LEASE_RENEW_MS * 3)
-      expect(api.renewRemoveTargetLease).toHaveBeenCalledTimes(6)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('tells cleanup to stop once main reports the lease lost', async () => {
-    vi.useFakeTimers()
-    try {
-      const api = fakeApi({ renewRemoveTargetLease: vi.fn(async () => false) })
-      const heldSamples: boolean[] = []
-      const removal = removeSshHostAndWorkspaces({
-        targetId: 'ssh-1',
-        clearWorkspaces: async (isLeaseHeld) => {
-          heldSamples.push(isLeaseHeld())
-          await vi.advanceTimersByTimeAsync(SSH_HOST_REMOVAL_LEASE_RENEW_MS)
-          heldSamples.push(isLeaseHeld())
-          return { failedIds: isLeaseHeld() ? [] : ['wt-2'] }
-        },
-        api
-      })
-
-      await expect(removal).resolves.toEqual({ removed: false, failedIds: ['wt-2'] })
-      expect(heldSamples).toEqual([true, false])
-      expect(api.removeTarget).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
   })
 })

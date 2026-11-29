@@ -1,4 +1,7 @@
-import type { RegisterSshRequest } from '../../ssh/application/ssh-application-requests'
+import type {
+  RegisterSshRequest,
+  SshRequestCaller
+} from '../../ssh/application/ssh-application-requests'
 import type {
   SshConfigHostListArgs,
   SshRepoReadoption,
@@ -37,8 +40,7 @@ import { removeRegisteredSshTarget } from './ssh-session-teardown'
 import {
   acquireSshTargetRemovalLease,
   commitSshTargetRemovalLease,
-  releaseSshTargetRemovalLease,
-  renewSshTargetRemovalLease
+  releaseSshTargetRemovalLease
 } from './ssh-target-removal-lease'
 import {
   requestDesktopBrowserBridgeReconcile,
@@ -199,7 +201,9 @@ function assertRemovalNotRefusedNow(id: string): void {
 
 /** Lease `leaseId` deletes under the turn that already passed the checks; without one they rerun. */
 async function removeSshTarget(id: string, leaseId?: string): Promise<void> {
-  if (!leaseId || !(await commitSshTargetRemovalLease(leaseId, id))) {
+  if (leaseId) {
+    await commitSshTargetRemovalLease(leaseId, id)
+  } else {
     assertRemovalNotRefusedNow(id)
     // Rechecked for every host: a deploy queued ahead can claim one that is direct right now.
     await removeRegisteredSshTarget(id, () => assertNotManagedServerHost(id))
@@ -208,10 +212,14 @@ async function removeSshTarget(id: string, leaseId?: string): Promise<void> {
 }
 
 /** Refuses before the renderer's irreversible workspace cleanup, then holds the host until the delete. */
-async function acquireRemoveSshTargetLease(id: string): Promise<{ leaseId: string }> {
+async function acquireRemoveSshTargetLease(
+  id: string,
+  owner: SshRequestCaller
+): Promise<{ leaseId: string }> {
   assertRemovalNotRefusedNow(id)
   const leaseId = await acquireSshTargetRemovalLease({
     targetId: id,
+    owner,
     remove: (prepare) => removeRegisteredSshTarget(id, prepare),
     check: () => assertNotManagedServerHost(id)
   })
@@ -240,12 +248,8 @@ export function registerSshTargetCrudHandlers(handle: RegisterSshRequest): void 
     removeSshTarget(args.id, args.leaseId)
   )
 
-  handle('ssh:acquireRemoveTargetLease', (args: { id: string }) =>
-    acquireRemoveSshTargetLease(args.id)
-  )
-
-  handle('ssh:renewRemoveTargetLease', (args: { leaseId: string }) =>
-    renewSshTargetRemovalLease(args.leaseId)
+  handle('ssh:acquireRemoveTargetLease', (args: { id: string }, caller) =>
+    acquireRemoveSshTargetLease(args.id, caller)
   )
 
   handle('ssh:releaseRemoveTargetLease', (args: { leaseId: string }) =>

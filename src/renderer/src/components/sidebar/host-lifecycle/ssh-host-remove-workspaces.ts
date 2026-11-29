@@ -15,19 +15,13 @@ export type ClearSshHostWorkspacesResult = {
 /** Forget children before root repos, collecting failures for the caller. */
 async function clearSshHostWorkspacesImpl(
   resolution: SshHostRemoveResolution,
-  confirmedDiscards: ConfirmedUnsavedDiscards | undefined,
-  shouldContinue: () => boolean
+  confirmedDiscards: ConfirmedUnsavedDiscards | undefined
 ): Promise<ClearSshHostWorkspacesResult> {
   const store = useAppStore.getState()
   const failedIds: string[] = []
   // Pin removals to this SSH target so a same-path local checkout cannot be deleted.
   const hostId = toSshExecutionHostId(resolution.targetId)
-  for (const [index, worktreeId] of resolution.workspaceWorktreeIds.entries()) {
-    if (!shouldContinue()) {
-      // Leave the rest for a retry, which keeps the host.
-      failedIds.push(...resolution.workspaceWorktreeIds.slice(index), ...resolution.hostRepoIds)
-      return { failedIds }
-    }
+  for (const worktreeId of resolution.workspaceWorktreeIds) {
     const result = await store.removeWorktree({ id: worktreeId, executionHostId: hostId }, false, {
       mode: 'forget-local',
       confirmedDiscards
@@ -38,11 +32,7 @@ async function clearSshHostWorkspacesImpl(
   }
 
   // Use the explicit SSH owner so a shared repo ID cannot resolve to a local or focused-host project.
-  for (const [index, repoId] of resolution.hostRepoIds.entries()) {
-    if (!shouldContinue()) {
-      failedIds.push(...resolution.hostRepoIds.slice(index))
-      return { failedIds }
-    }
+  for (const repoId of resolution.hostRepoIds) {
     try {
       await store.removeProject(repoId, { hostId, confirmedDiscards })
     } catch {
@@ -60,13 +50,11 @@ async function clearSshHostWorkspacesImpl(
   return { failedIds }
 }
 
-/** `shouldContinue` is checked before each irreversible step; false stops and reports the rest failed. */
 export async function clearSshHostWorkspaces(
   resolution: SshHostRemoveResolution,
-  confirmedDiscards: ConfirmedUnsavedDiscards | undefined,
-  shouldContinue: () => boolean
+  confirmedDiscards?: ConfirmedUnsavedDiscards
 ): Promise<ClearSshHostWorkspacesResult> {
   return runEnclosingWorktreeRemoval({ hostId: toSshExecutionHostId(resolution.targetId) }, () =>
-    clearSshHostWorkspacesImpl(resolution, confirmedDiscards, shouldContinue)
+    clearSshHostWorkspacesImpl(resolution, confirmedDiscards)
   )
 }

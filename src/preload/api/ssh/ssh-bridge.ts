@@ -38,9 +38,6 @@ export const sshApi = {
   acquireRemoveTargetLease: (args: { id: string }): Promise<{ leaseId: string }> =>
     ipcRenderer.invoke('ssh:acquireRemoveTargetLease', args),
 
-  renewRemoveTargetLease: (args: { leaseId: string }): Promise<boolean> =>
-    ipcRenderer.invoke('ssh:renewRemoveTargetLease', args),
-
   releaseRemoveTargetLease: (args: { leaseId: string }): Promise<void> =>
     ipcRenderer.invoke('ssh:releaseRemoveTargetLease', args),
 

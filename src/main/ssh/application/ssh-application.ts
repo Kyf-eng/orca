@@ -69,9 +69,9 @@ export async function startSshApplication({
   })()
   setSshStartupReady(ready)
   const handle: RegisterSshRequest = (channel, operation) =>
-    register(channel, async (args) => {
+    register(channel, async (args, caller) => {
       await ready
-      return operation(args)
+      return operation(args, caller)
     })
 
   const callbacks = createSshConnectionCallbacks()
