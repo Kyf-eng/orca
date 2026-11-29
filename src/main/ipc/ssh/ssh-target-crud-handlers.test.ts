@@ -42,9 +42,7 @@ vi.mock('../../../shared/app-lifecycle/app-environment', () => ({
 
 import { getRegisteredSshTargetMutations } from '../../ssh/targets/ssh-target-registry'
 import { registerSshTargetCrudHandlers } from './ssh-target-crud-handlers'
-import { awaitTargetLifecycle, runTargetLifecycle } from './ssh-target-lifecycle-queue'
-import { isManagedOrcadSshTarget } from '../../ssh/targets/ssh-target-runtime-ownership'
-import type { SshRequestCaller } from '../../ssh/application/ssh-application-requests'
+import { runTargetLifecycle } from './ssh-target-lifecycle-queue'
 
 const MANAGED_HOST_REFUSAL = /Orca runs on this host/
 
@@ -139,162 +137,55 @@ describe('removing an SSH host that a managed server claim names', () => {
   })
 })
 
-describe('leasing an SSH host removal before workspace cleanup', () => {
+describe('checking an SSH host removal before workspace cleanup', () => {
   // oxlint-disable-next-line typescript/no-explicit-any -- SAFETY: SshOperation's untyped renderer boundary.
-  const handlers = new Map<string, (args: any, caller: SshRequestCaller) => any>()
-  const ownerGoneListeners = new Set<() => void>()
-  const owner: SshRequestCaller = {
-    onGone: (listener) => {
-      ownerGoneListeners.add(listener)
-      return () => ownerGoneListeners.delete(listener)
-    }
-  }
-  // oxlint-disable-next-line typescript/no-explicit-any -- SAFETY: SshOperation's untyped renderer boundary.
-  const call = (channel: string, args: unknown): any => handlers.get(channel)!(args, owner)
-  const acquire = (): Promise<{ leaseId: string }> =>
-    call('ssh:acquireRemoveTargetLease', { id: 'ssh-1' })
-  const commit = (leaseId: string): Promise<void> =>
-    call('ssh:removeTarget', { id: 'ssh-1', leaseId })
-  const release = (leaseId: string): unknown => call('ssh:releaseRemoveTargetLease', { leaseId })
+  const handlers = new Map<string, (args: any) => any>()
+  const check = (): Promise<void> => handlers.get('ssh:checkRemoveTarget')!({ id: 'ssh-1' })
   const seedDirectTarget = (): void => {
     mocks.targets.set('ssh-1', { id: 'ssh-1', label: 'box', host: 'box', port: 22, username: '' })
   }
-  /** A managed deploy queued on the host's lifecycle, as orcad deployment does. */
-  const queueManagedClaim = (): { claimed: Promise<boolean> } => ({
-    claimed: runTargetLifecycle('ssh-1', async () => {
-      if (!mocks.targets.has('ssh-1')) {
-        return false
-      }
-      seedClaimedTarget('new-env')
-      return true
-    })
-  })
 
   beforeEach(() => {
-    vi.useRealTimers()
     mocks.targets.clear()
     mocks.savedIds.mockReset().mockResolvedValue(new Set(['new-env']))
     mocks.pendingMigrations.mockReset().mockReturnValue([])
-    ownerGoneListeners.clear()
     handlers.clear()
     registerSshTargetCrudHandlers((channel, operation) => handlers.set(channel, operation))
   })
 
-  it('refuses a managed server host before any lease is granted', async () => {
+  it('refuses a managed server host with the removal refusal, keeping it', async () => {
     seedClaimedTarget('new-env')
 
-    await expect(acquire()).rejects.toThrow(MANAGED_HOST_REFUSAL)
+    await expect(check()).rejects.toThrow(MANAGED_HOST_REFUSAL)
     expect(mocks.targets.has('ssh-1')).toBe(true)
   })
 
-  it('holds the host through a cleanup of any length so a queued claim cannot refuse the delete', async () => {
-    vi.useFakeTimers()
-    try {
-      seedDirectTarget()
-      const { leaseId } = await acquire()
-      const deploy = queueManagedClaim()
-      // A slow workspace write runs far past any fixed expiry with the claim queued behind it.
-      await vi.advanceTimersByTimeAsync(60 * 60_000)
-      expect(isManagedOrcadSshTarget(mocks.targets.get('ssh-1')!)).toBe(false)
-
-      await commit(leaseId)
-      expect(mocks.targets.has('ssh-1')).toBe(false)
-      // The claim ran only after the delete and found no host to claim.
-      await expect(deploy.claimed).resolves.toBe(false)
-      expect(ownerGoneListeners.size).toBe(0)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('keeps the host and frees its lifecycle when the lease is released', async () => {
-    seedDirectTarget()
-    const { leaseId } = await acquire()
-
-    release(leaseId)
-    await runTargetLifecycle('ssh-1', async () => undefined)
-    expect(mocks.targets.has('ssh-1')).toBe(true)
-    expect(ownerGoneListeners.size).toBe(0)
-  })
-
-  it('frees the host when the owning window goes away, and refuses its stale lease', async () => {
-    seedDirectTarget()
-    const { leaseId } = await acquire()
-    const deploy = queueManagedClaim()
-
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    for (const listener of ownerGoneListeners) {
-      listener()
-    }
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('went away mid-cleanup'))
-    warn.mockRestore()
-    await expect(deploy.claimed).resolves.toBe(true)
-    await expect(commit(leaseId)).rejects.toThrow(/interrupted/)
-    expect(mocks.targets.has('ssh-1')).toBe(true)
-  })
-
-  it('refuses a released lease instead of falling back to a rechecked delete', async () => {
-    seedDirectTarget()
-    const { leaseId } = await acquire()
-    release(leaseId)
-
-    await expect(commit(leaseId)).rejects.toThrow(/interrupted/)
-    expect(mocks.targets.has('ssh-1')).toBe(true)
-  })
-
-  it('admits one removal attempt per host at a time', async () => {
-    seedDirectTarget()
-    const { leaseId } = await acquire()
-
-    await expect(acquire()).rejects.toThrow(/already being removed/)
-    await commit(leaseId)
-    // The next attempt is admitted, and finds the host gone.
-    await expect(acquire()).rejects.toThrow(/already removed/)
-  })
-
-  it('grants no lease to a window that went away while its acquire was queued', async () => {
-    seedDirectTarget()
+  it('refuses at once while a deploy holds a managed host, like removal does', async () => {
+    seedClaimedTarget('new-env')
     let finishDeploy!: () => void
     const deploy = runTargetLifecycle('ssh-1', async () => {
       await new Promise<void>((resolve) => (finishDeploy = resolve))
     })
-    const queued = acquire()
-    await Promise.resolve()
 
-    for (const listener of ownerGoneListeners) {
-      listener()
-    }
+    await expect(check()).rejects.toThrow(MANAGED_HOST_REFUSAL)
     finishDeploy()
     await deploy
-    await expect(queued).rejects.toThrow()
-    // The host's lifecycle is free again and the next attempt is admitted.
-    await runTargetLifecycle('ssh-1', async () => undefined)
-    const { leaseId } = await acquire()
-    release(leaseId)
+  })
+
+  it('clears a direct host without removing it', async () => {
+    seedDirectTarget()
+
+    await expect(check()).resolves.toBeUndefined()
     expect(mocks.targets.has('ssh-1')).toBe(true)
   })
 
-  it('lets a connect waiting behind the lease resume once the host is deleted', async () => {
+  it('still refuses at delete a host claimed after the check passed, keeping it', async () => {
     seedDirectTarget()
-    const { leaseId } = await acquire()
-    let connectResumed = false
-    const connect = awaitTargetLifecycle('ssh-1').then(() => {
-      connectResumed = true
-    })
-    await Promise.resolve()
-    expect(connectResumed).toBe(false)
+    await check()
+    // A managed deploy claims the host while the renderer forgets its workspaces.
+    seedClaimedTarget('new-env')
 
-    await commit(leaseId)
-    await connect
-    expect(connectResumed).toBe(true)
-  })
-
-  it('keeps an accepted delete when a release follows a lost commit reply', async () => {
-    seedDirectTarget()
-    const { leaseId } = await acquire()
-
-    await commit(leaseId)
-    release(leaseId)
-    expect(mocks.targets.has('ssh-1')).toBe(false)
+    await expect(remove()).rejects.toThrow(MANAGED_HOST_REFUSAL)
+    expect(mocks.targets.has('ssh-1')).toBe(true)
   })
 })

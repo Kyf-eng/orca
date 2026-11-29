@@ -5,8 +5,7 @@ export const SSH_APPLICATION_REQUESTS = [
   'ssh:addTarget',
   'ssh:updateTarget',
   'ssh:removeTarget',
-  'ssh:acquireRemoveTargetLease',
-  'ssh:releaseRemoveTargetLease',
+  'ssh:checkRemoveTarget',
   'ssh:importConfig',
   'ssh:listConfigHosts',
   'ssh:resolveConfigHost',
@@ -28,12 +27,6 @@ export const SSH_APPLICATION_REQUESTS = [
 export type SshApplicationRequest = (typeof SSH_APPLICATION_REQUESTS)[number]
 
 // oxlint-disable-next-line typescript/no-explicit-any -- SAFETY: Renderer arguments arrive untyped; each operation declares and validates the shape it accepts.
-export type SshOperation = (args: any, caller: SshRequestCaller) => unknown
-
-/** The renderer that sent a request; `onGone` fires once it is destroyed, crashes or reloads. */
-export type SshRequestCaller = {
-  /** Returns a function that stops watching. */
-  onGone: (listener: () => void) => () => void
-}
+export type SshOperation = (args: any) => unknown
 
 export type RegisterSshRequest = (channel: SshApplicationRequest, operation: SshOperation) => void

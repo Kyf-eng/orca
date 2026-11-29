@@ -1,7 +1,4 @@
-import type {
-  RegisterSshRequest,
-  SshRequestCaller
-} from '../../ssh/application/ssh-application-requests'
+import type { RegisterSshRequest } from '../../ssh/application/ssh-application-requests'
 import type {
   SshConfigHostListArgs,
   SshRepoReadoption,
@@ -37,11 +34,6 @@ import { sshDesktopHost } from '../../ssh/application/ssh-desktop-host'
 import { runTargetLifecycle, targetLifecycleInFlight } from './ssh-target-lifecycle-queue'
 import { fingerprintRuntimeSshTarget } from '../../ssh/runtime-access/runtime-ssh-target-fingerprint'
 import { removeRegisteredSshTarget } from './ssh-session-teardown'
-import {
-  acquireSshTargetRemovalLease,
-  commitSshTargetRemovalLease,
-  releaseSshTargetRemovalLease
-} from './ssh-target-removal-lease'
 import {
   requestDesktopBrowserBridgeReconcile,
   setDesktopBrowserBridgeHostStopped
@@ -190,6 +182,7 @@ function updateSshTarget(id: string, updates: SshTargetUpdateInput): SshTarget |
   return updated
 }
 
+/** Refusals that hold before the removal queues; `removeSshTarget` and its preflight share them. */
 function assertRemovalNotRefusedNow(id: string): void {
   assertNotRuntimeOwned(id, 'removed')
   const target = getSshTargetRegistryStore()!.getTarget(id)
@@ -199,37 +192,20 @@ function assertRemovalNotRefusedNow(id: string): void {
   }
 }
 
-/** Lease `leaseId` deletes under the turn that already passed the checks; without one they rerun. */
-async function removeSshTarget(id: string, leaseId?: string): Promise<void> {
-  if (leaseId) {
-    await commitSshTargetRemovalLease(leaseId, id)
-  } else {
-    assertRemovalNotRefusedNow(id)
-    // Rechecked for every host: a deploy queued ahead can claim one that is direct right now.
-    await removeRegisteredSshTarget(id, () => assertNotManagedServerHost(id))
-  }
+async function removeSshTarget(id: string): Promise<void> {
+  assertRemovalNotRefusedNow(id)
+  // Rechecked for every host: a deploy queued ahead can claim one that is direct right now.
+  await removeRegisteredSshTarget(id, () => assertNotManagedServerHost(id))
   requestDesktopBrowserBridgeReconcile()
 }
 
-/** Refuses before the renderer's irreversible workspace cleanup, then holds the host until the delete. */
-async function acquireRemoveSshTargetLease(
-  id: string,
-  owner: SshRequestCaller
-): Promise<{ leaseId: string }> {
+/**
+ * Throws the refusal `removeSshTarget` would throw right now, changing nothing, so the renderer
+ * can refuse before irreversible workspace cleanup. `removeSshTarget` still rechecks at delete.
+ */
+async function checkSshTargetRemoval(id: string): Promise<void> {
   assertRemovalNotRefusedNow(id)
-  const leaseId = await acquireSshTargetRemovalLease({
-    targetId: id,
-    owner,
-    remove: (prepare) => removeRegisteredSshTarget(id, prepare),
-    check: async () => {
-      // A removal queued ahead may already have deleted the host.
-      if (!getSshTargetRegistryStore()?.getTarget(id)) {
-        throw new Error('This host was already removed.')
-      }
-      await assertNotManagedServerHost(id)
-    }
-  })
-  return { leaseId }
+  await assertNotManagedServerHost(id)
 }
 
 export function registerSshTargetCrudHandlers(handle: RegisterSshRequest): void {
@@ -250,17 +226,9 @@ export function registerSshTargetCrudHandlers(handle: RegisterSshRequest): void 
     updateSshTarget(args.id, args.updates)
   )
 
-  handle('ssh:removeTarget', (args: { id: string; leaseId?: string }) =>
-    removeSshTarget(args.id, args.leaseId)
-  )
+  handle('ssh:removeTarget', (args: { id: string }) => removeSshTarget(args.id))
 
-  handle('ssh:acquireRemoveTargetLease', (args: { id: string }, caller) =>
-    acquireRemoveSshTargetLease(args.id, caller)
-  )
-
-  handle('ssh:releaseRemoveTargetLease', (args: { leaseId: string }) =>
-    releaseSshTargetRemovalLease(args.leaseId)
-  )
+  handle('ssh:checkRemoveTarget', (args: { id: string }) => checkSshTargetRemoval(args.id))
 
   handle('ssh:importConfig', async (args?: { reAdopt?: boolean }) => {
     const { targets, repoReadoptions } =

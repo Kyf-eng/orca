@@ -26,7 +26,6 @@ import { SSH_APPLICATION_REQUESTS } from '../../ssh/application/ssh-application-
 import { startSshApplication } from '../../ssh/application/ssh-application'
 import { setSshDesktopHost } from '../../ssh/application/ssh-desktop-host'
 import { createElectronSshDesktopHost } from './ssh-electron-desktop-host'
-import { webContentsSshRequestCaller } from './ssh-request-caller'
 
 let currentGetMainWindow: () => BrowserWindow | null = () => null
 
@@ -54,9 +53,7 @@ export async function registerSshHandlers(
     runtime,
     hostInitialization,
     register: (channel, operation) =>
-      ipcMain.handle(channel, (event, args: unknown) =>
-        operation(args, webContentsSshRequestCaller(event.sender))
-      ),
+      ipcMain.handle(channel, (_event, args: unknown) => operation(args)),
     beforeReady: () => {
       // COMPAT(legacy-relay-bridge): terminals an older Orca's relay still runs.
       installLegacyRelayBridgeApplication({
