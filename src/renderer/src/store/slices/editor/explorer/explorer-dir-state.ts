@@ -1,5 +1,9 @@
 import type { EditorGet, EditorSet } from '../types/editor-set-get'
 import { isPathInsideOrEqual } from '../../../../../../shared/file-access/cross-platform-path'
+import {
+  nextRightSidebarRoute,
+  requestRightSidebarOpen
+} from '../../right-sidebar/right-sidebar-state'
 
 export type ExplorerDirState = {
   expandedDirs: Record<string, Set<string>>
@@ -60,10 +64,10 @@ export function createExplorerDirState(set: EditorSet, _get: EditorGet): Explore
     pendingExplorerReveal: null,
     revealInExplorer: (worktreeId, filePath) =>
       set((s) => ({
-        rightSidebarOpen: true,
+        ...requestRightSidebarOpen(s, true),
         rightSidebarTab: 'explorer',
         rightSidebarExplorerView: 'files',
-        rightSidebarRouteRequestId: s.rightSidebarRouteRequestId + 1,
+        ...nextRightSidebarRoute(s),
         rightSidebarExplorerViewByWorktree: {
           ...s.rightSidebarExplorerViewByWorktree,
           [worktreeId]: 'files'

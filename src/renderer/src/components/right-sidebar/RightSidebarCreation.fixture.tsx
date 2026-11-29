@@ -2,16 +2,21 @@ import { useState } from 'react'
 import { defineFixture } from '../../component-fixtures/component-fixture'
 import { botPanelPage, stubBotPanel } from '../../component-fixtures/fixture-bot-panel'
 import { RightSidebarToggle } from '@/app-shell/chrome/RightSidebarToggle'
+import { ConfirmationDialogProvider } from '@/components/dismiss/confirmation/confirmation-dialog'
 import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import { useTranslate } from '@/i18n/use-translate'
 import { selectWorktreeCreationSurfaceShown } from '@/lib/workspace/creation/worktree-creation-surface-state'
+import { makePendingWorktreeCreation } from '@/lib/workspace/creation/pending-worktree-creation.test-fixture'
 import { ActivityBarButton } from './activity-bar/activity-bar-buttons'
 import { getTopActivityBarLayout } from './activity-bar/activity-bar-overflow'
 import { useRightSidebarActivityItems } from './activity-bar/use-right-sidebar-activity-items'
 import { useMeasuredWidth } from './layout/right-sidebar-measured-width'
 import { measureTabTitle } from './right-sidebar-tab-title-width'
 import type { BotActivity } from '../../../../shared/bots/bot-activity-model'
+import { canShowRightSidebarForView } from './visibility/right-sidebar-visibility'
+import RightSidebar from './RightSidebar'
+import { makeRepo, makeWorktree } from '../worktree-jump/worktree-jump-palette-test-fixtures'
 
 // The bot's chat is blocked on its owner, so a leak shows as its tabs or the toggle's count.
 const QUIET: BotActivity = {
@@ -30,14 +35,8 @@ function creatingFromBotPage(open: boolean): Partial<AppState> {
     activeView: 'terminal',
     activePendingCreationId: 'fixture-creation',
     pendingWorktreeCreations: {
-      'fixture-creation': {
-        creationId: 'fixture-creation',
-        status: 'creating',
-        phase: 'creating-worktree',
-        loaderVisible: true,
-        startedAt: 0
-      }
-    } as unknown as AppState['pendingWorktreeCreations']
+      'fixture-creation': makePendingWorktreeCreation({ creationId: 'fixture-creation' })
+    }
   }
 }
 
@@ -121,4 +120,37 @@ export const cancelledBackToBot = defineFixture({
   interact: () => {
     useAppStore.setState({ activePendingCreationId: null, pendingWorktreeCreations: {} })
   }
+})
+
+function CreationInteractionFrame(): React.JSX.Element {
+  const showSidebar = useAppStore((s) => canShowRightSidebarForView(s.activeView))
+  const open = useAppStore((s) => s.rightSidebarOpen)
+  return (
+    <ConfirmationDialogProvider>
+      <div className="flex h-96 justify-end">
+        {showSidebar && !open && <RightSidebarToggle />}
+        {showSidebar && <RightSidebar />}
+      </div>
+    </ConfirmationDialogProvider>
+  )
+}
+
+const interactionWorktree = makeWorktree('repo-1::/repos/repo-1/main', 'main', {
+  path: '/repos/repo-1/main'
+})
+
+export const interaction = defineFixture({
+  width: 768,
+  store: {
+    ...botPanelPage(false, 'blocked'),
+    activeView: 'terminal',
+    activeWorktreeId: interactionWorktree.id,
+    activeWorkspaceKey: null,
+    activityBarPosition: 'side',
+    rightSidebarTab: 'explorer',
+    repos: [makeRepo()],
+    worktreesByRepo: { 'repo-1': [interactionWorktree] }
+  },
+  setup: stubBotPanel(QUIET),
+  render: () => <CreationInteractionFrame />
 })

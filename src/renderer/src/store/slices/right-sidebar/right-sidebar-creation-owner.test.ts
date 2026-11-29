@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
+import { makePendingWorktreeCreation } from '@/lib/workspace/creation/pending-worktree-creation.test-fixture'
 import { defaultFileSearchState } from '../editor/search/file-search-state'
 import { resolveActivatedWorktreeSurface } from '../worktrees/session/active-worktree-surface'
 
 const PRIOR = 'folder:bot-home'
 
 function pending(patch: Partial<AppState['pendingWorktreeCreations'][string]> = {}) {
-  return {
-    c1: { creationId: 'c1', status: 'creating', loaderVisible: true, ...patch }
-  } as unknown as AppState['pendingWorktreeCreations']
+  return { c1: makePendingWorktreeCreation(patch) }
 }
 
 beforeEach(() => {
@@ -78,9 +77,9 @@ describe('Files and Search picks while a workspace is created', () => {
     expect(s.rightSidebarExplorerViewByWorktree).toBe(before.views)
     expect(s.fileSearchStateByWorktree).toBe(before.search)
     // Reactivating the workspace puts back its saved view, not the pending pick.
-    expect(resolveActivatedWorktreeSurface(s, PRIOR, undefined, null).restoredRightSidebarExplorerView).toBe(
-      'files'
-    )
+    expect(
+      resolveActivatedWorktreeSurface(s, PRIOR, undefined, null).restoredRightSidebarExplorerView
+    ).toBe('files')
 
     // A deliberate pick after cancel belongs to the workspace again.
     useAppStore.getState().setRightSidebarExplorerView('search')
