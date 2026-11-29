@@ -183,15 +183,24 @@ export type UpNextState = {
   hostTimeZone?: string
   /** The latest slot that passed without a look. */
   missedAt?: number
+  /** ...because a usage limit held it until its catch-up ended, not because Orca or the machine
+   *  was down. */
+  missedLimited?: true
   /** The last look waited for the machine to settle after this slot. */
   lastLateFor?: number
   failedInARow?: number
   /** A listed time that failed or went by unrun at least twice in its last `of` scheduled slots;
-   *  `scheduledFor` is its latest such slot. */
-  repeatTrouble?: { scheduledFor: number; failed: number; missed: number; of: number }
+   *  `scheduledFor` is its latest such slot; `limited`, how many of the `missed` a usage limit held. */
+  repeatTrouble?: {
+    scheduledFor: number
+    failed: number
+    missed: number
+    limited?: number
+    of: number
+  }
   /** The saved zone can't be read on this host, so the times follow the host's clock until fixed. */
   zoneUnreadable?: true
-  /** A slot missed while the machine slept runs later the same day. */
+  /** A slot missed while the machine slept runs once it wakes, until the next slot or the day's end. */
   catchUp?: true
   running: boolean
   /** The running look's session, whose steps clients can show; absent while no look runs. */

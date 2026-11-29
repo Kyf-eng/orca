@@ -5,7 +5,8 @@ import {
   endRun,
   EMPTY_BOT_LOOK,
   type BotLookState,
-  type LookSlot
+  type LookSlot,
+  withMissedSlot
 } from './bot-look-around-state'
 import { lookAroundDecision, lookAroundDueAt } from './bot-look-around-schedule'
 import { lookAroundNeedsYou, lookAroundScheduleState } from './bot-look-around-status'
@@ -573,5 +574,150 @@ describe('A Look now stands in for one slot', () => {
     const state = manual(at(26, 7, 30))
     expect(next(times, state, at(26, 7, 45))).toEqual({ at: at(26, 9) })
     expect(lookAroundDueAt(times, state, at(26, 9, 0, 30))).toBe(at(26, 9))
+  })
+})
+
+describe('A Look now right after Look around is turned back on', () => {
+  it('stands in for the next slot, not one from before it was back on', () => {
+    // Every 2 hours, back on at 9:15, Look now at 9:16: 8:00 was never owed, so 10:00 is skipped.
+    const back = { ...setting, every: 'every-2h' as const, since: at(26, 9, 15) }
+    const state = looked(armed(at(20, 9)), 'now-1', at(26, 9, 16))
+    expect(next(back, state, at(26, 9, 30))).toEqual({
+      at: at(26, 12),
+      skipped: { at: at(26, 10), lookedAt: at(26, 9, 16) }
+    })
+    expect(lookAroundDueAt(back, state, at(26, 10, 0, 30))).toBeNull()
+    expect(lookAroundDueAt(back, state, at(26, 12, 0, 30))).toBe(at(26, 12))
+  })
+})
+
+describe('Next look while a usage limit holds the next slot', () => {
+  // 12:00 ran; a Look now at 14:00 hit a usage limit.
+  const limitedUntil = (resetsAt: number) =>
+    endRun(
+      beginRun(
+        looked(armed(at(20, 9)), 'run-12', at(26, 12, 1), { scheduledFor: at(26, 12) }),
+        'now-14',
+        at(26, 14)
+      ),
+      'now-14',
+      at(26, 14, 1),
+      'unfinished',
+      true,
+      false,
+      { resetsAt }
+    )
+
+  it('names the reset when the slot can still run then, as the runner does', () => {
+    const state = limitedUntil(at(26, 17))
+    expect(next(setting, state, at(26, 15))).toEqual({ at: at(26, 17) })
+    expect(lookAroundDueAt(setting, state, at(26, 16, 1))).toBeNull()
+    expect(lookAroundDueAt(setting, state, at(26, 17, 0, 30))).toBe(at(26, 16))
+  })
+
+  it('names the reset for a later slot when the limit outlasts the next one', () => {
+    // 16:00's catch-up ends at 20:00, before the 21:00 reset; 20:00 can run at 21:00.
+    const state = limitedUntil(at(26, 21))
+    expect(next(setting, state, at(26, 15))).toEqual({ at: at(26, 21) })
+    expect(lookAroundDueAt(setting, state, at(26, 21, 0, 30))).toBe(at(26, 20))
+  })
+})
+
+describe('Why a look was missed', () => {
+  const limited = (resetsAt: number) =>
+    endRun(
+      beginRun(
+        looked(armed(at(20, 9)), 'run-12', at(26, 12, 1), { scheduledFor: at(26, 12) }),
+        'now-14',
+        at(26, 14)
+      ),
+      'now-14',
+      at(26, 14, 1),
+      'unfinished',
+      true,
+      false,
+      { resetsAt }
+    )
+
+  it('says a usage limit when one held the slot until its catch-up ended', () => {
+    const state = withMissedSlot(limited(at(26, 21)), at(26, 16))
+    expect(lookAroundScheduleState(setting, state, at(26, 20, 30))).toMatchObject({
+      missedAt: at(26, 16),
+      missedLimited: true
+    })
+  })
+
+  it('never blames a usage limit that reset while the slot could still run', () => {
+    // Reset at 17:00, then nothing ran until 20:00: the host wasn't up.
+    const state = withMissedSlot(limited(at(26, 17)), at(26, 16))
+    const status = lookAroundScheduleState(setting, state, at(26, 20, 30))
+    expect(status.missedAt).toBe(at(26, 16))
+    expect(status).not.toHaveProperty('missedLimited')
+  })
+
+  it('counts the misses a usage limit caused in a repeat', () => {
+    let state = armed(at(19, 9))
+    for (const day of [22, 23]) {
+      state = withMissedSlot(state, at(day, 8))
+    }
+    // Monday's 8:00 waited on a limit from 7:00 that reset after its day ended.
+    state = endRun(
+      beginRun(state, 'now-7', at(26, 7)),
+      'now-7',
+      at(26, 7, 1),
+      'unfinished',
+      true,
+      false,
+      { resetsAt: at(27, 1) }
+    )
+    state = withMissedSlot(state, at(26, 8))
+    const custom8 = custom(['08:00'])
+    expect(lookAroundScheduleState(custom8, state, at(27, 7)).repeatTrouble).toMatchObject({
+      missed: 3,
+      limited: 1
+    })
+  })
+})
+
+describe('Slot accounting', () => {
+  it('lets two early Look nows skip only the slot they share, naming the later one', () => {
+    const times = custom(['09:00', '10:00'])
+    const twice = looked(looked(armed(at(26, 0)), 'now-1', at(26, 8, 10)), 'now-2', at(26, 8, 20))
+    expect(next(times, twice, at(26, 8, 30))).toEqual({
+      at: at(26, 10),
+      skipped: { at: at(26, 9), lookedAt: at(26, 8, 20) }
+    })
+    expect(lookAroundDueAt(times, twice, at(26, 10, 0, 30))).toBe(at(26, 10))
+    expect(lookAroundDecision(times, twice, at(26, 11)).missedAt).toBeUndefined()
+  })
+
+  it('lets a Look now the host slept through take nothing, so the slot and a later Look now still count', () => {
+    const times = custom(['09:00', '12:00'])
+    const cut = endRun(
+      beginRun(armed(at(26, 0)), 'now-1', at(26, 8, 30)),
+      'now-1',
+      at(26, 8, 40),
+      'missed',
+      false,
+      true
+    )
+    expect(lookAroundDueAt(times, cut, at(26, 9, 0, 30))).toBe(at(26, 9))
+    const again = looked(cut, 'now-2', at(26, 8, 50))
+    expect(lookAroundDueAt(times, again, at(26, 9, 0, 30))).toBeNull()
+  })
+
+  it('spaces the retry after a sleep cut a look whose time the owner then moved', () => {
+    // The 16:00 look was cut short at 16:20; the owner moved it to 16:30.
+    const cut = endRun(
+      beginRun(armed(at(20, 0)), 'run-16', at(26, 16, 15), { scheduledFor: at(26, 16) }),
+      'run-16',
+      at(26, 16, 20),
+      'missed',
+      false,
+      true
+    )
+    const moved = custom(['16:30'])
+    expect(lookAroundDueAt(moved, cut, at(26, 16, 31))).toBeNull()
+    expect(lookAroundDueAt(moved, cut, at(26, 16, 36))).toBe(at(26, 16, 30))
   })
 })

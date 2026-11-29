@@ -2,7 +2,8 @@
 // slot didn't run, whether the last ran late, and failures the owner should hear about.
 import type { BotLookAround, UpNextState } from '../../shared/bots/bot-look-around'
 import { failedLooksInARow, LOOK_FAILURES_TO_TURN_OFF } from './bot-look-around-failures'
-import { decidedBefore, lookAroundDecision, recentSlotsByTime } from './bot-look-around-schedule'
+import { decidedBefore, heldByUsageLimit, lookAroundDecision } from './bot-look-around-schedule'
+import { recentSlotsByTime } from './bot-look-around-slots'
 import { LOOK_AROUND_HOST_CLOCK, lookAroundZone } from '../../shared/bots/bot-look-around-times'
 import type { BotLookState } from './bot-look-around-state'
 
@@ -12,7 +13,7 @@ export const LOOK_FAILURES_NEED_YOU = 3
  *  schedule skips don't count, so a weekday streak still shows on Monday. */
 export const LOOK_REPEAT_SLOTS = 3
 /** A slot missed while the machine slept runs later the same day, until the next slot; clients
- *  word missed looks by it. */
+ *  word missed looks by it, so they never promise a catch-up past the next slot. */
 export const LOOK_AROUND_CATCH_UP = true
 
 export function hostTimeZone(): string {
@@ -44,10 +45,13 @@ function repeatTrouble(
     LOOK_REPEAT_SLOTS
   ).values()) {
     const counted = slots.filter((slot) => slot >= state.armedAt!)
+    const missedSlots = counted.filter((slot) => missed.has(slot) && !failed.has(slot))
+    const limited = missedSlots.filter((slot) => heldByUsageLimit(setting, state.runs, slot)).length
     const entry = {
       scheduledFor: counted.find((slot) => failed.has(slot) || missed.has(slot)) ?? 0,
       failed: counted.filter((slot) => failed.has(slot)).length,
-      missed: counted.filter((slot) => missed.has(slot) && !failed.has(slot)).length,
+      missed: missedSlots.length,
+      ...(limited > 0 ? { limited } : {}),
       of: counted.length
     }
     const total = entry.failed + entry.missed
@@ -92,7 +96,14 @@ export function lookAroundScheduleState(
       : {}),
     ...(next?.skipped ? { nextSkipped: next.skipped } : {}),
     // Only a slot the runner saw go by while the bot was on, unpaused and unchanged.
-    ...(missedAt !== undefined && state.missedSlots?.includes(missedAt) ? { missedAt } : {}),
+    ...(missedAt !== undefined && state.missedSlots?.includes(missedAt)
+      ? {
+          missedAt,
+          ...(heldByUsageLimit(setting, state.runs, missedAt)
+            ? { missedLimited: true as const }
+            : {})
+        }
+      : {}),
     ...(last?.late && last.scheduledFor !== undefined ? { lastLateFor: last.scheduledFor } : {}),
     ...(failedInARow > 0 ? { failedInARow } : {}),
     ...(repeat ? { repeatTrouble: repeat } : {}),

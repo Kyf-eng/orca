@@ -130,12 +130,22 @@ export function BotLookAroundStatus({
     notes.push(<span key="error">{state.error}</span>)
   }
   const repeat = state.repeatTrouble
-  // Nothing records sleep, so a miss never claims the machine was asleep.
+  // Nothing records sleep, so a miss never claims the machine was asleep; the host says when a
+  // usage limit held the slot until it could no longer run.
   const whyMissed = t(
     'settings.bots.lookAround.whyMissed',
     'Orca wasn’t running or {{where}} was asleep.',
     { where }
   )
+  const whyRepeatMissed = !repeat?.limited
+    ? whyMissed
+    : repeat.limited >= repeat.missed
+      ? t('settings.bots.lookAround.whyMissedLimitRepeat', 'A usage limit kept them from running.')
+      : t(
+          'settings.bots.lookAround.whyMissedEither',
+          'Orca wasn’t running, {{where}} was asleep, or a usage limit was reached.',
+          { where }
+        )
   if (state.missedAt !== undefined && !repeat) {
     notes.push(
       <span key="missed" className="flex flex-wrap items-center gap-1.5">
@@ -145,7 +155,12 @@ export function BotLookAroundStatus({
         {t('settings.bots.lookAround.missed', 'The {{time}} look didn’t run.', {
           time: clock(state.missedAt)
         })}{' '}
-        {whyMissed}
+        {state.missedLimited
+          ? t(
+              'settings.bots.lookAround.whyMissedLimit',
+              'A usage limit was reached, and it reset too late for this look.'
+            )
+          : whyMissed}
       </span>
     )
   }
@@ -165,7 +180,7 @@ export function BotLookAroundStatus({
                 'settings.bots.lookAround.repeatMissed',
                 'The {{time}} look didn’t run on {{count}} of its last {{of}} scheduled days.',
                 { time, count, of: repeat.of }
-              )} ${whyMissed}`
+              )} ${whyRepeatMissed}`
             : t(
                 'settings.bots.lookAround.repeatTrouble',
                 'The {{time}} look failed or didn’t run on {{count}} of its last {{of}} scheduled days.',
@@ -224,8 +239,8 @@ export function BotLookAroundStatus({
         <p>
           {state.catchUp
             ? t(
-                'settings.bots.lookAround.requirementsCatchUp',
-                'Orca must be running and {{where}} awake. A missed look runs once when it wakes, the same day.',
+                'settings.bots.lookAround.requirementsCatchUpNext',
+                'Orca must be running and {{where}} awake. A missed look runs once when it wakes, unless the next look or the day’s end comes first.',
                 { where }
               )
             : t(
