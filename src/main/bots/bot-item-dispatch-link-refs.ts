@@ -24,7 +24,7 @@ const READ_OPS: ReadonlySet<BotItemsOp> = new Set<BotItemsOp>([
   'owedCommentAttachmentUploads',
   'askRecheckReady',
   'askRecheckCandidates',
-  'askRecheckStillOpen',
+  'askRecheckFacts',
   'askRechecksMailedSince',
   'askRecheckOpenRows',
   'askRecheckOutcomes'

@@ -112,12 +112,17 @@ export function bindLookAroundToAutomations(
       .then(() => runtimeLookAroundRunner(runtime).tick())
       .catch((error: unknown) => console.warn('[bots] look-around tick failed', error))
   })
-  // Question re-checks check their wakes at start, before any is handed over; off by default.
-  if (botAskRechecksEnabled()) {
+  // Question re-checks check their wakes at start, before any is handed over; off by default, and
+  // off after an enabled run, the wakes still open are retired.
+  const recheckStart = () =>
     void Promise.resolve()
-      .then(() => runtimeAskRechecks(runtime).start())
+      .then(() =>
+        botAskRechecksEnabled()
+          ? runtimeAskRechecks(runtime).start()
+          : runtimeAskRechecks(runtime).drain()
+      )
       .catch((error: unknown) => console.warn('[bots] question re-check start failed', error))
-  }
+  recheckStart()
   // Deferred so a failure here, even building a runner, never stops the scheduler's own tick.
   service.onTick = () => {
     void Promise.resolve()
@@ -135,6 +140,8 @@ export function bindLookAroundToAutomations(
       void Promise.resolve()
         .then(() => runtimeAskRechecks(runtime).tick(Date.now()))
         .catch((error: unknown) => console.warn('[bots] question re-check tick failed', error))
+    } else {
+      recheckStart()
     }
   }
 }
