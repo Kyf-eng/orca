@@ -105,21 +105,32 @@ export function BotLookAroundTimes({
   const [rows, setRows] = useState<Row[]>(() =>
     (initialDraft ?? saved).map((time, key) => ({ key, time }))
   )
-  const pendingRows = useRef<Row[] | null>(null)
+  // Rows typed since the last render, tagged with the epoch they were typed in: rows from before a
+  // newer save replaced the list are stale and never saved.
+  const pendingRows = useRef<{ epoch: number; rows: Row[] } | null>(null)
+  const [epoch, setEpoch] = useState(0)
+  // Typed but not saved yet: Add and Remove save at once, typing on blur.
+  const [edited, setEdited] = useState(false)
   const [lastSaved, setLastSaved] = useState(saved)
   const [focused, setFocused] = useState(false)
+  const times = rows.map((row) => row.time)
   if (!sameTimes(saved, lastSaved)) {
-    // Saved elsewhere (the bot, asked in chat), or our own save sorted: follow it unless editing.
+    // Our own save sorted keeps the typed order while the list has focus. A save from elsewhere (the
+    // bot, asked in chat) replaces rows that are already saved, so tabbing out can't write them over
+    // it; rows with unsaved typing stay the owner's draft, as closing would save them.
     setLastSaved(saved)
-    if (!focused) {
+    if (!focused || (!edited && !sameTimes(saved, times))) {
       const base = nextRowKey(rows)
       setRows(saved.map((time, index) => ({ key: base + index, time })))
+      setEpoch(epoch + 1)
     }
   }
-  const times = rows.map((row) => row.time)
   const error = lookTimesError(times)
+  const current = (): Row[] =>
+    pendingRows.current?.epoch === epoch ? pendingRows.current.rows : rows
 
   const commit = (next: Row[]): void => {
+    setEdited(false)
     const list = next.map((row) => row.time)
     const unsaved = !sameTimes(list, saved)
     onDraftChange(unsaved ? list : null)
@@ -128,7 +139,8 @@ export function BotLookAroundTimes({
     }
   }
   const draft = (next: Row[]): void => {
-    pendingRows.current = next
+    pendingRows.current = { epoch, rows: next }
+    setEdited(true)
     const list = next.map((row) => row.time)
     onDraftChange(sameTimes(list, saved) ? null : list)
   }
@@ -151,7 +163,7 @@ export function BotLookAroundTimes({
         }
         setFocused(false)
         // A child's one-digit commit happens in this same bubbling blur event.
-        commit(pendingRows.current ?? rows)
+        commit(current())
         pendingRows.current = null
       }}
     >
@@ -179,17 +191,13 @@ export function BotLookAroundTimes({
               )}
               onTimeChange={(time) =>
                 change(
-                  (pendingRows.current ?? rows).map((entry) =>
-                    entry.key === row.key ? { ...entry, time } : entry
-                  ),
+                  current().map((entry) => (entry.key === row.key ? { ...entry, time } : entry)),
                   false
                 )
               }
               onDraftTimeChange={(time) =>
                 draft(
-                  (pendingRows.current ?? rows).map((entry) =>
-                    entry.key === row.key ? { ...entry, time } : entry
-                  )
+                  current().map((entry) => (entry.key === row.key ? { ...entry, time } : entry))
                 )
               }
             />
@@ -202,7 +210,7 @@ export function BotLookAroundTimes({
                 })}
                 onClick={() =>
                   change(
-                    (pendingRows.current ?? rows).filter((entry) => entry.key !== row.key),
+                    current().filter((entry) => entry.key !== row.key),
                     true
                   )
                 }
@@ -235,12 +243,9 @@ export function BotLookAroundTimes({
           variant="outline"
           size="sm"
           onClick={() => {
-            const current = pendingRows.current ?? rows
+            const now = current()
             change(
-              [
-                ...current,
-                { key: nextRowKey(current), time: nextFreeTime(current.map((row) => row.time)) }
-              ],
+              [...now, { key: nextRowKey(now), time: nextFreeTime(now.map((row) => row.time)) }],
               true
             )
           }}

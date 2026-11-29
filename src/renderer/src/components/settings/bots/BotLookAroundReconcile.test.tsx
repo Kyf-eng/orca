@@ -181,3 +181,28 @@ it('a preset chosen while a first zone is pending saves nothing if the zone is r
   expect(settings.update).not.toHaveBeenCalled()
   expect(settings.saved()).toMatchObject({ every: 'every-4h', timezone: undefined })
 })
+
+it.each<[string, () => HTMLElement, string[]]>([
+  ['Add', () => screen.getByRole('button', { name: '+ Add time' }), ['09:30', '14:00', '15:00']],
+  ['Remove', () => screen.getAllByRole('button', { name: /^Remove/ })[1]!, ['09:30']]
+])(
+  'a newer saved schedule survives tabbing out after %s with focus kept in the times',
+  async (_name, button, afterClick) => {
+    const settings = live(base.lookAround!)
+    settings.render()
+    const target = button()
+    fireEvent.focusIn(target)
+    await act(async () => fireEvent.click(target))
+    expect(settings.saved().times).toEqual(afterClick)
+    settings.external({ times: ['10:00', '16:00'] })
+    settings.update.mockClear()
+    await act(async () => fireEvent.focusOut(screen.getAllByRole('textbox', { name: 'Hour' })[0]!))
+    expect({
+      writes: settings.update.mock.calls,
+      times: settings.saved().times,
+      shown: screen
+        .getAllByRole<HTMLInputElement>('textbox', { name: 'Hour' })
+        .map((field) => field.value)
+    }).toEqual({ writes: [], times: ['10:00', '16:00'], shown: ['10', '4'] })
+  }
+)
