@@ -16,13 +16,21 @@ export type SshHostRemovalResult =
 export async function removeSshHostAndWorkspaces(args: {
   targetId: string
   clearWorkspaces: (() => Promise<ClearSshHostWorkspacesResult>) | null
-  /** Read once main's check returns; true stops before any workspace is forgotten. */
+  /** Read once main's check settles; true stops before any workspace is forgotten, silently. */
   isCancelled: () => boolean
   api: SshHostRemovalApi
 }): Promise<SshHostRemovalResult> {
   const { targetId, clearWorkspaces, isCancelled, api } = args
   if (clearWorkspaces) {
-    await api.checkRemoveTarget({ id: targetId })
+    try {
+      await api.checkRemoveTarget({ id: targetId })
+    } catch (error) {
+      // A refusal for a dialog already closed is stale; a live one is shown.
+      if (isCancelled()) {
+        return { removed: false, cancelled: true }
+      }
+      throw error
+    }
     if (isCancelled()) {
       return { removed: false, cancelled: true }
     }

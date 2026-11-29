@@ -116,4 +116,27 @@ describe('removeSshHostAndWorkspaces', () => {
     expect(clearWorkspaces).not.toHaveBeenCalled()
     expect(api.removeTarget).not.toHaveBeenCalled()
   })
+
+  it('stays silent about a refusal that arrives after the dialog closed', async () => {
+    let refuse!: () => void
+    const api = fakeApi({
+      checkRemoveTarget: vi.fn(
+        () => new Promise<void>((_resolve, reject) => (refuse = () => reject(MANAGED_HOST_REFUSAL)))
+      )
+    })
+    const clearWorkspaces = vi.fn(async () => ({ failedIds: [] }))
+    let closed = false
+
+    const removal = removeSshHostAndWorkspaces({
+      targetId: 'ssh-1',
+      clearWorkspaces,
+      isCancelled: () => closed,
+      api
+    })
+    closed = true
+    refuse()
+
+    await expect(removal).resolves.toEqual({ removed: false, cancelled: true })
+    expect(clearWorkspaces).not.toHaveBeenCalled()
+  })
 })

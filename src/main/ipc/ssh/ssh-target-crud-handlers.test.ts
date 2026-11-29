@@ -162,12 +162,15 @@ describe('checking an SSH host removal before workspace cleanup', () => {
 
   it('refuses at once while a deploy holds a managed host, like removal does', async () => {
     seedClaimedTarget('new-env')
+    // An abandoned claim, so only the in-flight guard can refuse.
+    mocks.savedIds.mockResolvedValue(new Set())
     let finishDeploy!: () => void
     const deploy = runTargetLifecycle('ssh-1', async () => {
       await new Promise<void>((resolve) => (finishDeploy = resolve))
     })
 
     await expect(check()).rejects.toThrow(MANAGED_HOST_REFUSAL)
+    expect(mocks.savedIds).not.toHaveBeenCalled()
     finishDeploy()
     await deploy
   })
