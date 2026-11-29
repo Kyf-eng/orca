@@ -9,7 +9,11 @@ import { agentCliUpdateStartable } from '../../../../../shared/agent-launch/inst
 import { requestSkillFreshnessUpdateDialog } from '../../skills/freshness/skill-freshness-update-dialog'
 import { STATUS_BAR_CONTEXT_MENU_EXEMPT_PROPS } from '../composition/status-bar-context-menu-policy'
 import { runAgentCliUpdateRow, type AgentCliUpdateGroup } from '../updates/AgentCliUpdateList'
-import { summarizeAttention, type AttentionHeadline } from './attention-summary'
+import {
+  summarizeAttention,
+  type AttentionHeadline,
+  type AttentionUpdateFact
+} from './attention-summary'
 import type { AttentionUpdateId, AttentionUpdateNotice } from './attention-update-notices'
 import {
   StatusBarAttentionPopoverBody,
@@ -25,7 +29,7 @@ function headlineIcon(headline: AttentionHeadline): React.ReactNode {
     case 'resuming':
       return <Loader2 className="size-3 animate-spin" />
     case 'failed':
-      return <AlertCircle className="size-3 text-status-warning" />
+      return <AlertCircle className="size-3 text-status-warning-text" />
     case 'resumed':
       return <CheckCircle2 className="size-3 text-status-success" />
     case 'updates':
@@ -57,11 +61,17 @@ function headlineAria(headline: AttentionHeadline, t: Translate): string {
         { value0: headline.done, value1: headline.total }
       )
     case 'failed':
-      return t(
-        'auto.components.status.bar.NativeChatResumeStatusSegment.chatsFailedLabel',
-        '{{count}} agents failed to resume',
-        { count: headline.count, defaultValue_one: '{{count}} agent failed to resume' }
-      )
+      // Why: an unconfirmed agent may still be working, so it is never called failed.
+      return headline.unconfirmed
+        ? t('statusBar.attention.agentsToCheck', '{{count}} agents to check', {
+            count: headline.count,
+            defaultValue_one: '{{count}} agent to check'
+          })
+        : t(
+            'auto.components.status.bar.NativeChatResumeStatusSegment.chatsFailedLabel',
+            '{{count}} agents failed to resume',
+            { count: headline.count, defaultValue_one: '{{count}} agent failed to resume' }
+          )
     case 'resumed':
       return t(
         'auto.components.status.bar.NativeChatResumeStatusSegment.resumedLabelCount',
@@ -76,29 +86,54 @@ function headlineAria(headline: AttentionHeadline, t: Translate): string {
   }
 }
 
-export type StatusBarAttentionPillViewProps = Readonly<{
-  headline: AttentionHeadline
-  dot: boolean
+export type StatusBarAttentionInput = Readonly<{
   hosts: readonly AttentionHostRow[]
   notices: readonly AttentionUpdateNotice[]
   cliGroups: readonly AgentCliUpdateGroup[]
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  actions: AttentionPopoverActions
+  cliFact: AttentionUpdateFact | null
 }>
 
-/** One pill at the bar's right edge: the most pressing agent count, a dot for anything else. */
-export function StatusBarAttentionPillView({
+/** What the pill does when a row is pressed; the pill closes itself around these. */
+export type StatusBarAttentionHandlers = Readonly<{
+  onOpen: () => void
+  onShowHost: (key: string) => void
+  onResumeHost: (key: string) => void
+  onRetryHost: (key: string) => void
+  onResumeAll: () => void
+  onOpenUpdate: (id: AttentionUpdateId) => void
+  onUpdateCli: AttentionPopoverActions['onUpdateCli']
+  onUpdateAllClis: () => void
+}>
+
+function OpenablePill({
+  input,
   headline,
   dot,
-  hosts,
-  notices,
-  cliGroups,
-  open,
-  onOpenChange,
-  actions
-}: StatusBarAttentionPillViewProps): React.JSX.Element {
+  handlers
+}: {
+  input: StatusBarAttentionInput
+  headline: AttentionHeadline
+  dot: boolean
+  handlers: StatusBarAttentionHandlers
+}): React.JSX.Element {
   const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  const closing =
+    <A extends unknown[]>(run: (...args: A) => void) =>
+    (...args: A): void => {
+      setOpen(false)
+      run(...args)
+    }
+  const actions: AttentionPopoverActions = {
+    onShowHost: closing(handlers.onShowHost),
+    onResumeHost: closing(handlers.onResumeHost),
+    onRetryHost: closing(handlers.onRetryHost),
+    onResumeAll: closing(handlers.onResumeAll),
+    onOpenUpdate: closing(handlers.onOpenUpdate),
+    // Updating a CLI keeps the list open, as its own popover did, so progress stays in view.
+    onUpdateCli: handlers.onUpdateCli,
+    onUpdateAllClis: handlers.onUpdateAllClis
+  }
   const aria = dot
     ? t('statusBar.attention.ariaWithMore', '{{headline}}, more waiting', {
         headline: headlineAria(headline, t)
@@ -109,8 +144,17 @@ export function StatusBarAttentionPillView({
       ? t('statusBar.attention.updates', 'Updates')
       : t('statusBar.attention.agents', 'Agents')
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <Tooltip>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          handlers.onOpen()
+        }
+        setOpen(next)
+      }}
+    >
+      {/* The tooltip stays closed while the popover is open, so the two never overlap. */}
+      <Tooltip open={open ? false : undefined}>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
             <button
@@ -124,11 +168,11 @@ export function StatusBarAttentionPillView({
               <span className="relative inline-flex">
                 {headlineIcon(headline)}
                 {dot ? (
-                  // Why: the warning tone is Orca's "needs attention" color.
+                  // Why: warning-text, not warning, keeps 3:1 against the light bar.
                   <span
                     aria-hidden
                     data-attention-dot=""
-                    className="pointer-events-none absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-status-warning ring-1 ring-[var(--bg-titlebar,var(--card))]"
+                    className="pointer-events-none absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-status-warning-text ring-1 ring-[var(--bg-titlebar,var(--card))]"
                   />
                 ) : null}
               </span>
@@ -147,14 +191,15 @@ export function StatusBarAttentionPillView({
         side="top"
         align="end"
         sideOffset={6}
+        aria-label={t('statusBar.attention.popoverLabel', 'Agents and updates')}
         className="w-80 max-w-[calc(100vw-1rem)]"
       >
         {/* Why a wrapper: the popover owns its own styling; the scroll box lives inside it. */}
         <div className="max-h-[min(32rem,var(--radix-popover-content-available-height))] overflow-y-auto scrollbar-sleek">
           <StatusBarAttentionPopoverBody
-            hosts={hosts}
-            notices={notices}
-            cliGroups={cliGroups}
+            hosts={input.hosts}
+            notices={input.notices}
+            cliGroups={input.cliGroups}
             actions={actions}
           />
         </div>
@@ -163,12 +208,23 @@ export function StatusBarAttentionPillView({
   )
 }
 
-// A CLI the user updated in a terminal clears once its host is asked again.
-function checkCliUpdatesOnOpen(groups: readonly AgentCliUpdateGroup[]): void {
-  const { checkAgentCliUpdatesOnOpen } = useAppStore.getState()
-  for (const group of groups) {
-    void checkAgentCliUpdatesOnOpen(agentCliUpdateHostTarget(group.hostKey))
-  }
+/** One pill at the bar's right edge: the most pressing agent count, a dot for anything else.
+ *  Nothing renders when nothing waits, which also drops the popover's open state, so new
+ *  attention never reopens it on its own. */
+export function StatusBarAttentionPillPresenter({
+  input,
+  handlers
+}: {
+  input: StatusBarAttentionInput
+  handlers: StatusBarAttentionHandlers
+}): React.JSX.Element | null {
+  const { headline, dot } = summarizeAttention(
+    input.hosts.map((host) => host.summary),
+    input.cliFact ? [...input.notices, input.cliFact] : input.notices
+  )
+  return headline ? (
+    <OpenablePill input={input} headline={headline} dot={dot} handlers={handlers} />
+  ) : null
 }
 
 function openUpdate(id: AttentionUpdateId): void {
@@ -177,54 +233,45 @@ function openUpdate(id: AttentionUpdateId): void {
     state.setUpdateCardCollapsed(false)
   } else if (id === 'servers') {
     state.setRemoteServerUpdateDialogOpen(true)
-  } else if (id === 'skills') {
+  } else {
     requestSkillFreshnessUpdateDialog()
   }
 }
 
 /** Replaces the resume and update status items; each row runs the action its item had. */
 export function StatusBarAttentionPill(): React.JSX.Element | null {
-  const { hosts, notices, cliGroups } = useStatusBarAttention()
-  const [open, setOpen] = useState(false)
-  const { headline, dot } = summarizeAttention(
-    hosts.map((host) => host.summary),
-    notices
-  )
-  if (!headline) {
-    return null
-  }
+  const attention = useStatusBarAttention()
+  const { hosts, cliGroups } = attention
   const hostByKey = (key: string) => hosts.find((host) => host.key === key)
-  const actions: AttentionPopoverActions = {
-    onShowHost: (key) => {
-      setOpen(false)
-      void hostByKey(key)?.store.reopenNativeChatRestartOffer()
+  const handlers: StatusBarAttentionHandlers = {
+    // A CLI the user updated in a terminal clears once its host is asked again.
+    onOpen: () => {
+      const { checkAgentCliUpdatesOnOpen } = useAppStore.getState()
+      for (const group of cliGroups) {
+        void checkAgentCliUpdatesOnOpen(agentCliUpdateHostTarget(group.hostKey))
+      }
     },
+    onShowHost: (key) => void hostByKey(key)?.store.reopenNativeChatRestartOffer(),
     onResumeHost: (key) => {
       const host = hostByKey(key)
-      setOpen(false)
       if (host) {
         void host.store.continueNativeChatRestartOffer(host.summary.pendingIds)
       }
     },
     onRetryHost: (key) => {
       const host = hostByKey(key)
-      setOpen(false)
       if (host) {
         void host.store.continueNativeChatRestartOffer(host.summary.retryIds)
       }
     },
     onResumeAll: () => {
-      setOpen(false)
       for (const host of hosts) {
         if (host.summary.pendingIds.length > 0) {
           void host.store.continueNativeChatRestartOffer(host.summary.pendingIds)
         }
       }
     },
-    onOpenUpdate: (id) => {
-      setOpen(false)
-      openUpdate(id)
-    },
+    onOpenUpdate: openUpdate,
     onUpdateCli: runAgentCliUpdateRow,
     onUpdateAllClis: () => {
       cliGroups
@@ -233,21 +280,5 @@ export function StatusBarAttentionPill(): React.JSX.Element | null {
         .forEach(runAgentCliUpdateRow)
     }
   }
-  return (
-    <StatusBarAttentionPillView
-      headline={headline}
-      dot={dot}
-      hosts={hosts}
-      notices={notices}
-      cliGroups={cliGroups}
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          checkCliUpdatesOnOpen(cliGroups)
-        }
-        setOpen(next)
-      }}
-      actions={actions}
-    />
-  )
+  return <StatusBarAttentionPillPresenter input={attention} handlers={handlers} />
 }

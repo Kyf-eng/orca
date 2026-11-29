@@ -5,12 +5,10 @@ import type { AppState } from '@/store/types'
 import { getUpdateInstallBlockGuidance } from '../../maintenance/update-card/update-install-block-guidance'
 import type { SkillUpdateRun } from '../../skills/freshness/skill-update-run-store'
 import { updatedSkillsLabel } from '../../skills/freshness/skill-plan-op-copy'
-import {
-  agentCliUpdateBusy,
-  type AgentCliUpdateHostRow
-} from '../../../../../shared/agent-launch/installation/agent-cli-update-runs'
+import type { AgentCliUpdateHostRow } from '../../../../../shared/agent-launch/installation/agent-cli-update-runs'
+import type { AttentionUpdateFact } from './attention-summary'
 
-export type AttentionUpdateId = 'app' | 'servers' | 'skills' | 'clis'
+export type AttentionUpdateId = 'app' | 'servers' | 'skills'
 
 /** One pending update as a popover row; the pill counts these and opens them with their own actions. */
 export type AttentionUpdateNotice = Readonly<{
@@ -21,6 +19,7 @@ export type AttentionUpdateNotice = Readonly<{
   tooltip: string
   /** Failed or waiting on the person, so the pill's dot shows. */
   attention: boolean
+  count: number
 }>
 
 const ICON = 'size-3.5 shrink-0'
@@ -46,7 +45,8 @@ export function appUpdateNotice(
         'Orca v{{value0}} downloading… {{value1}}%',
         { value0: status.version, value1: pct }
       ),
-      attention: false
+      attention: false,
+      count: 1
     }
   }
   if (status.state === 'error' && status.installBlock) {
@@ -56,7 +56,8 @@ export function appUpdateNotice(
       icon: <Clock3 className={`${ICON} text-muted-foreground`} />,
       status: t('updates.installBlock.waitingLabel', 'Update waiting'),
       tooltip: getUpdateInstallBlockGuidance(status.installBlock, t).explainer,
-      attention: true
+      attention: true,
+      count: 1
     }
   }
   if (status.state === 'downloaded' && status.installing) {
@@ -69,7 +70,8 @@ export function appUpdateNotice(
         'updates.installBlock.preparingSummary',
         'Checking running Orca instances before restarting.'
       ),
-      attention: false
+      attention: false,
+      count: 1
     }
   }
   const linuxRecovery =
@@ -89,19 +91,21 @@ export function appUpdateNotice(
         'Orca v{{value0}} ready to install',
         { value0: readyVersion }
       ),
-      attention: false
+      attention: false,
+      count: 1
     }
   }
   return {
     id: 'app',
     name,
-    icon: <AlertCircle className={`${ICON} text-status-warning`} />,
+    icon: <AlertCircle className={`${ICON} text-status-warning-text`} />,
     status: t('auto.components.status.bar.UpdateStatusSegment.8533c12c3c', 'Update failed'),
     tooltip: t(
       'auto.components.status.bar.UpdateStatusSegment.2201df6987',
       'Update failed — click to see details'
     ),
-    attention: true
+    attention: true,
+    count: 1
   }
 }
 
@@ -135,7 +139,8 @@ export function serverUpdatesNotice(
         'auto.components.status.bar.RemoteServerUpdateStatusSegment.updatingTooltip',
         'Remote Orca Server updates are in progress'
       ),
-      attention: false
+      attention: false,
+      count: 1
     }
   }
   if (failed > 0) {
@@ -152,7 +157,8 @@ export function serverUpdatesNotice(
         'auto.components.status.bar.RemoteServerUpdateStatusSegment.failedTooltip',
         'Open Remote Orca Server updates to review and retry'
       ),
-      attention: true
+      attention: true,
+      count: 1
     }
   }
   return {
@@ -168,7 +174,8 @@ export function serverUpdatesNotice(
       'auto.components.status.bar.RemoteServerUpdateStatusSegment.updatedTooltip',
       'Remote Orca Server updates completed'
     ),
-    attention: false
+    attention: false,
+    count: 1
   }
 }
 
@@ -200,7 +207,8 @@ export function skillUpdateNotice(run: SkillUpdateRun, t: Translate): AttentionU
               'Updating {{count}} skills…',
               { count: run.names.length, defaultValue_one: 'Updating {{count}} skill…' }
             ),
-      attention: false
+      attention: false,
+      count: 1
     }
   }
   if (run.state === 'done' && run.summary.ok && !run.needsAttention) {
@@ -213,60 +221,29 @@ export function skillUpdateNotice(run: SkillUpdateRun, t: Translate): AttentionU
         'Skills updated'
       ),
       tooltip: updatedSkillsLabel(run.summary, t),
-      attention: false
+      attention: false,
+      count: 1
     }
   }
   return {
     id: 'skills',
     name,
-    icon: <AlertCircle className={`${ICON} text-status-warning`} />,
+    icon: <AlertCircle className={`${ICON} text-status-warning-text`} />,
     status: t('auto.components.skills.skillPlanOpCopy.needsAttention', 'Needs attention'),
     tooltip: t(
       'auto.components.status.bar.SkillUpdateStatusSegment.attentionTooltip',
       'Some skill updates were skipped — click to see details'
     ),
-    attention: true
+    attention: true,
+    count: 1
   }
 }
 
-/** Counted once in the pill; the popover lists every CLI with its own Update action. */
-export function agentCliUpdatesNotice(
-  rows: readonly AgentCliUpdateHostRow[],
-  t: Translate
-): AttentionUpdateNotice | null {
-  if (rows.length === 0) {
-    return null
-  }
-  const name = t('statusBar.attention.agentClis', 'Agent CLIs')
-  if (rows.some(agentCliUpdateBusy)) {
-    return {
-      id: 'clis',
-      name,
-      icon: <Loader2 className={`${ICON} animate-spin text-muted-foreground`} />,
-      status: t('agentCliUpdate.statusUpdating', 'Updating CLIs'),
-      tooltip: t('agentCliUpdate.statusUpdatingTooltip', 'Agent CLI updates are running'),
-      attention: false
-    }
-  }
-  if (rows.some((row) => row.run?.phase === 'failed')) {
-    return {
-      id: 'clis',
-      name,
-      icon: <AlertCircle className={`${ICON} text-destructive`} />,
-      status: t('agentCliUpdate.statusFailed', 'CLI update failed'),
-      tooltip: t('agentCliUpdate.statusFailedTooltip', 'Open to see what went wrong'),
-      attention: true
-    }
-  }
-  return {
-    id: 'clis',
-    name,
-    icon: <Download className={`${ICON} text-muted-foreground`} />,
-    status: t('agentCliUpdate.statusCount', '{{count}} CLI updates', {
-      count: rows.length,
-      defaultValue_one: '{{count}} CLI update'
-    }),
-    tooltip: t('agentCliUpdate.statusTooltip', 'Newer agent CLI versions are out'),
-    attention: false
-  }
+/** The CLI list renders its own rows; the pill only needs how many updates wait and whether one failed. */
+export function agentCliUpdatesFact(
+  rows: readonly AgentCliUpdateHostRow[]
+): AttentionUpdateFact | null {
+  return rows.length === 0
+    ? null
+    : { attention: rows.some((row) => row.run?.phase === 'failed'), count: rows.length }
 }

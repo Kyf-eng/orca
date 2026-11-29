@@ -4003,6 +4003,14 @@
   },
   "statusBar": {
     "attention": {
+      "agentsToCheck_one": "{{count}} agent to check",
+      "agentsToCheck_other": "{{count}} agents to check",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "resumed_one": "{{count}} resumed",
+      "resumed_other": "{{count}} resumed",
+      "toCheck_one": "{{count}} to check",
+      "toCheck_other": "{{count}} to check",
       "updatesCount_one": "{{count}} update",
       "updatesCount_other": "{{count}} updates"
     }

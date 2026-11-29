@@ -103,8 +103,9 @@ export function CaffeinateStatusSegment(): React.JSX.Element | null {
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
+        {/* Short, since the icon alone no longer shows the mode; the lid note is in the menu. */}
         <TooltipContent side="top" sideOffset={6}>
-          {ariaLabel}. {getAgentAwakeLidNote(undefined, t)}
+          {statusText}
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent
@@ -154,6 +155,10 @@ export function CaffeinateStatusSegment(): React.JSX.Element | null {
             </span>
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
+          {getAgentAwakeLidNote(undefined, t)}
+        </p>
       </DropdownMenuContent>
     </DropdownMenu>
   )

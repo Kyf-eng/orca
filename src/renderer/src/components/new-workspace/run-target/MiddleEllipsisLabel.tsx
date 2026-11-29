@@ -14,7 +14,8 @@ function textWidth(text: string, { font, letterSpacing }: MeasuredFont): number 
   }
   measureContext.font = font
   // Why: the app's letter-spacing is not part of `font`; without it a long label overflows by a few px.
-  measureContext.letterSpacing = letterSpacing
+  // The context is shared and ignores "normal", so reset it explicitly rather than keep the last value.
+  measureContext.letterSpacing = letterSpacing === 'normal' ? '0px' : letterSpacing
   return measureContext.measureText(text).width
 }
 
@@ -26,18 +27,30 @@ export function MiddleEllipsisLabel({ text }: { text: string }): React.JSX.Eleme
     if (!element) {
       return
     }
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? 0
-      setBox((previous) => {
-        if (previous?.width === width) {
-          return previous
-        }
-        const style = getComputedStyle(element)
-        return { width, font: style.font, letterSpacing: style.letterSpacing }
-      })
-    })
+    const measure = (width: number): void => {
+      const style = getComputedStyle(element)
+      setBox((previous) =>
+        previous?.width === width &&
+        previous.font === style.font &&
+        previous.letterSpacing === style.letterSpacing
+          ? previous
+          : { width, font: style.font, letterSpacing: style.letterSpacing }
+      )
+    }
+    const observer = new ResizeObserver(([entry]) => measure(entry?.contentRect.width ?? 0))
     observer.observe(element)
-    return () => observer.disconnect()
+    // A web font that finishes loading changes glyph widths without resizing the box.
+    let live = true
+    void document.fonts?.ready.then(() => {
+      if (live) {
+        // A fresh object re-renders even when the computed style string is unchanged.
+        setBox((previous) => (previous ? { ...previous } : previous))
+      }
+    })
+    return () => {
+      live = false
+      observer.disconnect()
+    }
   }, [])
   const shown =
     box === null || textWidth('', box) === null

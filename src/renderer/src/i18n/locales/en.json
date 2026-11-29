@@ -31409,12 +31409,8 @@
     "updateAll": "Update all",
     "thisComputer": "This computer",
     "statusUpdating": "Updating CLIs",
-    "statusUpdatingTooltip": "Agent CLI updates are running",
-    "statusFailed": "CLI update failed",
-    "statusFailedTooltip": "Open to see what went wrong",
     "statusCount_one": "{{count}} CLI update",
     "statusCount_other": "{{count}} CLI updates",
-    "statusTooltip": "Newer agent CLI versions are out",
     "failedButton": "Update failed",
     "failedChip": "update failed",
     "failedChipLabel": "Update failed: view error",
@@ -31516,7 +31512,6 @@
     "attention": {
       "agents": "Agents",
       "updates": "Updates",
-      "thisComputer": "This computer",
       "resume": "Resume",
       "resumeAll": "Resume all",
       "retry": "Retry",
@@ -31524,14 +31519,21 @@
       "orca": "Orca",
       "servers": "Servers",
       "skills": "Skills",
-      "agentClis": "Agent CLIs",
       "resumingProgress": "Resuming {{done}}/{{total}}",
       "updatesCount_one": "{{count}} update",
       "updatesCount_other": "{{count}} updates",
       "ariaWithMore": "{{headline}}, more waiting",
-      "toCheck": "{{count}} to check",
-      "failed": "{{count}} failed",
-      "resumed": "{{count}} resumed"
+      "agentsToCheck_one": "{{count}} agent to check",
+      "agentsToCheck_other": "{{count}} agents to check",
+      "popoverLabel": "Agents and updates",
+      "actionFor": "{{action}}, {{name}}",
+      "toCheck_one": "{{count}} to check",
+      "toCheck_other": "{{count}} to check",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "resumed_one": "{{count}} resumed",
+      "resumed_other": "{{count}} resumed",
+      "showAgents": "Show agents"
     }
   }
 }

@@ -17,10 +17,11 @@ import type { AgentCliUpdateGroup } from '../updates/AgentCliUpdateList'
 import {
   resumeHostHasItems,
   summarizeResumeHost,
+  type AttentionUpdateFact,
   type ResumeHostSummary
 } from './attention-summary'
 import {
-  agentCliUpdatesNotice,
+  agentCliUpdatesFact,
   appUpdateNotice,
   serverUpdatesNotice,
   skillUpdateNotice,
@@ -43,6 +44,8 @@ export type StatusBarAttention = Readonly<{
   hosts: readonly AttentionHost[]
   notices: readonly AttentionUpdateNotice[]
   cliGroups: readonly AgentCliUpdateGroup[]
+  /** How many agent CLI updates wait, and whether one failed; null when none. */
+  cliFact: AttentionUpdateFact | null
 }>
 
 type StoreSnapshot = Readonly<{ offer: NativeChatRestartOffer; run: ResumeRun | null }>
@@ -72,17 +75,22 @@ function useRestartStoreSnapshots(
         return () => unsubscribes.forEach((unsubscribe) => unsubscribe())
       },
       read: (): readonly StoreSnapshot[] => {
+        const previous = snapshotCache.get(stores)
+        // Why: React reads the snapshot on every render; allocate only when a store changed.
+        if (
+          previous?.length === stores.length &&
+          previous.every(
+            (entry, i) =>
+              entry.offer === stores[i]!.getNativeChatRestartOffer() &&
+              entry.run === stores[i]!.getNativeChatRestartRun()
+          )
+        ) {
+          return previous
+        }
         const next = stores.map((store) => ({
           offer: store.getNativeChatRestartOffer(),
           run: store.getNativeChatRestartRun()
         }))
-        const previous = snapshotCache.get(stores)
-        if (
-          previous?.length === next.length &&
-          previous.every((entry, i) => entry.offer === next[i]!.offer && entry.run === next[i]!.run)
-        ) {
-          return previous
-        }
         snapshotCache.set(stores, next)
         return next
       }
@@ -136,15 +144,15 @@ export function useStatusBarAttention(): StatusBarAttention {
     () =>
       [
         appUpdateNotice(updateStatus, t),
-        agentCliUpdatesNotice(
-          cliGroups.flatMap((group) => group.rows),
-          t
-        ),
         serverUpdatesNotice([...serverUpdates.values()], serversRunning, t),
         skillUpdateNotice(skillRun, t)
       ].filter((notice): notice is AttentionUpdateNotice => notice !== null),
-    [updateStatus, cliGroups, serverUpdates, serversRunning, skillRun, t]
+    [updateStatus, serverUpdates, serversRunning, skillRun, t]
+  )
+  const cliFact = useMemo(
+    () => agentCliUpdatesFact(cliGroups.flatMap((group) => group.rows)),
+    [cliGroups]
   )
 
-  return { hosts, notices, cliGroups }
+  return { hosts, notices, cliGroups, cliFact }
 }

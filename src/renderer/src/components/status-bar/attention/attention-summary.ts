@@ -92,11 +92,13 @@ export function summarizeResumeHost(
 export type AttentionHeadline =
   | Readonly<{ kind: 'resume'; count: number }>
   | Readonly<{ kind: 'resuming'; done: number; total: number }>
-  | Readonly<{ kind: 'failed'; count: number }>
+  /** `unconfirmed`: some may still be working, so it reads "to check", never "failed". */
+  | Readonly<{ kind: 'failed'; count: number; unconfirmed: boolean }>
   | Readonly<{ kind: 'resumed'; count: number }>
   | Readonly<{ kind: 'updates'; count: number }>
 
-export type AttentionUpdateFact = Readonly<{ attention: boolean }>
+/** One update notice; `count` is how many updates it stands for (each agent CLI counts). */
+export type AttentionUpdateFact = Readonly<{ attention: boolean; count: number }>
 
 export type AttentionSummary = Readonly<{
   headline: AttentionHeadline | null
@@ -115,7 +117,10 @@ export function summarizeAttention(
   let done = 0
   let total = 0
   let running = false
+  let unconfirmed = false
+  const updateCount = updates.reduce((sum, update) => sum + update.count, 0)
   for (const host of hosts) {
+    unconfirmed ||= host.unconfirmed
     pending += host.pendingIds.length
     failures += host.failureIds.length
     resumed += host.resumed
@@ -126,23 +131,23 @@ export function summarizeAttention(
     }
   }
   if (pending > 0) {
-    return { headline: { kind: 'resume', count: pending }, dot: failures > 0 || updates.length > 0 }
+    return { headline: { kind: 'resume', count: pending }, dot: failures > 0 || updateCount > 0 }
   }
   if (running) {
     return {
       headline: { kind: 'resuming', done, total },
-      dot: failures > 0 || updates.length > 0
+      dot: failures > 0 || updateCount > 0
     }
   }
   if (failures > 0) {
-    return { headline: { kind: 'failed', count: failures }, dot: updates.length > 0 }
+    return { headline: { kind: 'failed', count: failures, unconfirmed }, dot: updateCount > 0 }
   }
   if (resumed > 0) {
-    return { headline: { kind: 'resumed', count: resumed }, dot: updates.length > 0 }
+    return { headline: { kind: 'resumed', count: resumed }, dot: updateCount > 0 }
   }
-  if (updates.length > 0) {
+  if (updateCount > 0) {
     return {
-      headline: { kind: 'updates', count: updates.length },
+      headline: { kind: 'updates', count: updateCount },
       dot: updates.some((update) => update.attention)
     }
   }

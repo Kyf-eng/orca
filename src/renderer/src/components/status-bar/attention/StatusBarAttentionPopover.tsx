@@ -1,4 +1,4 @@
-import type React from 'react'
+import React, { useId } from 'react'
 import { AlertCircle, CheckCircle2, Loader2, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
@@ -29,6 +29,11 @@ export type AttentionPopoverActions = Readonly<{
 
 const ICON = 'size-3.5 shrink-0'
 
+/** "Resume, build-box": repeated row buttons stay distinct for assistive tech. */
+function actionFor(action: string, name: string, t: Translate): string {
+  return t('statusBar.attention.actionFor', '{{action}}, {{name}}', { action, name })
+}
+
 function SectionHeading({
   label,
   action
@@ -36,11 +41,11 @@ function SectionHeading({
   label: string
   action?: React.ReactNode
 }): React.JSX.Element {
-  // Same right inset as the rows, so a heading action lines up with their buttons.
+  // Same end inset as the rows, so a heading action lines up with their buttons.
   return (
-    <div className="flex min-h-7 items-center gap-2 pr-1 pl-2">
+    <div className="flex min-h-7 items-center gap-2 pe-1 ps-2">
       <span className="text-2xs font-medium text-muted-foreground">{label}</span>
-      {action ? <span className="ml-auto">{action}</span> : null}
+      {action ? <span className="ms-auto">{action}</span> : null}
     </div>
   )
 }
@@ -57,10 +62,13 @@ function Row({
   action?: React.ReactNode
 }): React.JSX.Element {
   return (
-    <div className="flex h-9 items-center gap-2 rounded-md pr-1 pl-2">
+    <div className="flex h-9 items-center gap-2 rounded-md pe-1 ps-2">
       {icon}
       {name}
-      <span className="ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums">{status}</span>
+      {/* Why it may shrink: a long translated status must not squeeze the name to nothing. */}
+      <span className="ms-auto min-w-0 max-w-[45%] truncate text-2xs text-muted-foreground tabular-nums">
+        {status}
+      </span>
       {action}
     </div>
   )
@@ -89,14 +97,20 @@ function hostLines(summary: ResumeHostSummary, t: Translate): HostLine[] {
     })
   }
   if (summary.failureIds.length > 0) {
+    const count = summary.failureIds.length
     lines.push({
       id: 'failed',
-      icon: <AlertCircle className={`${ICON} text-status-warning`} />,
+      icon: <AlertCircle className={`${ICON} text-status-warning-text`} />,
+      // An unconfirmed agent may still be working, so it reads "to check", never "failed".
       status: summary.unconfirmed
         ? t('statusBar.attention.toCheck', '{{count}} to check', {
-            count: summary.failureIds.length
+            count,
+            defaultValue_one: '{{count}} to check'
           })
-        : t('statusBar.attention.failed', '{{count}} failed', { count: summary.failureIds.length }),
+        : t('statusBar.attention.failed', '{{count}} failed', {
+            count,
+            defaultValue_one: '{{count}} failed'
+          }),
       action: summary.retryIds.length > 0 ? 'retry' : undefined
     })
   }
@@ -104,10 +118,52 @@ function hostLines(summary: ResumeHostSummary, t: Translate): HostLine[] {
     lines.push({
       id: 'resumed',
       icon: <CheckCircle2 className={`${ICON} text-status-success`} />,
-      status: t('statusBar.attention.resumed', '{{count}} resumed', { count: summary.resumed })
+      status: t('statusBar.attention.resumed', '{{count}} resumed', {
+        count: summary.resumed,
+        defaultValue_one: '{{count}} resumed'
+      })
     })
   }
   return lines
+}
+
+function UpdateRow({
+  notice,
+  onOpen
+}: {
+  notice: AttentionUpdateNotice
+  onOpen: () => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  const detailId = useId()
+  const open = t('statusBar.attention.open', 'Open')
+  return (
+    <Row
+      icon={notice.icon}
+      name={
+        <span title={notice.tooltip} className="min-w-0 flex-1 truncate text-[13px]">
+          {notice.name}
+          {/* The hover detail, readable from keyboard focus on Open too. */}
+          <span id={detailId} className="sr-only">
+            {notice.tooltip}
+          </span>
+        </span>
+      }
+      status={notice.status}
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          aria-label={actionFor(open, notice.name, t)}
+          aria-describedby={detailId}
+          onClick={onOpen}
+        >
+          {open}
+        </Button>
+      }
+    />
+  )
 }
 
 export function StatusBarAttentionPopoverBody({
@@ -123,8 +179,8 @@ export function StatusBarAttentionPopoverBody({
 }): React.JSX.Element {
   const t = useTranslate()
   const resumable = hosts.filter((host) => host.summary.pendingIds.length > 0).length
-  // Agent CLIs keep their own list below, with Update and Update all as before.
-  const rowNotices = notices.filter((notice) => notice.id !== 'clis')
+  const resume = t('statusBar.attention.resume', 'Resume')
+  const retry = t('statusBar.attention.retry', 'Retry')
   const sections: React.ReactNode[] = []
   if (hosts.length > 0) {
     sections.push(
@@ -140,7 +196,7 @@ export function StatusBarAttentionPopoverBody({
           }
         />
         {hosts.flatMap((host) => {
-          const name = host.name ?? t('statusBar.attention.thisComputer', 'This computer')
+          const name = host.name ?? t('agentCliUpdate.thisComputer', 'This computer')
           return hostLines(host.summary, t).map((line) => (
             <Row
               key={`${host.key}:${line.id}`}
@@ -150,7 +206,12 @@ export function StatusBarAttentionPopoverBody({
                 <button
                   type="button"
                   title={name}
-                  className="-mx-1 flex min-w-0 flex-1 cursor-pointer items-center rounded px-1 text-left text-[13px] hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  aria-label={actionFor(
+                    t('statusBar.attention.showAgents', 'Show agents'),
+                    name,
+                    t
+                  )}
+                  className="-mx-1 flex min-w-0 flex-1 cursor-pointer items-center rounded px-1 text-start text-[13px] hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   onClick={() => actions.onShowHost(host.key)}
                 >
                   <MiddleEllipsisLabel text={name} />
@@ -163,18 +224,20 @@ export function StatusBarAttentionPopoverBody({
                     type="button"
                     variant="outline"
                     size="xs"
+                    aria-label={actionFor(resume, name, t)}
                     onClick={() => actions.onResumeHost(host.key)}
                   >
-                    {t('statusBar.attention.resume', 'Resume')}
+                    {resume}
                   </Button>
                 ) : line.action === 'retry' ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="xs"
+                    aria-label={actionFor(retry, name, t)}
                     onClick={() => actions.onRetryHost(host.key)}
                   >
-                    {t('statusBar.attention.retry', 'Retry')}
+                    {retry}
                   </Button>
                 ) : null
               }
@@ -184,36 +247,22 @@ export function StatusBarAttentionPopoverBody({
       </div>
     )
   }
-  if (rowNotices.length > 0) {
+  if (notices.length > 0) {
     sections.push(
       <div key="updates" className="flex flex-col p-1">
         <SectionHeading label={t('statusBar.attention.updates', 'Updates')} />
-        {rowNotices.map((notice) => (
-          <Row
+        {notices.map((notice) => (
+          <UpdateRow
             key={notice.id}
-            icon={notice.icon}
-            name={
-              <span title={notice.tooltip} className="min-w-0 flex-1 truncate text-[13px]">
-                {notice.name}
-              </span>
-            }
-            status={notice.status}
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => actions.onOpenUpdate(notice.id)}
-              >
-                {t('statusBar.attention.open', 'Open')}
-              </Button>
-            }
+            notice={notice}
+            onOpen={() => actions.onOpenUpdate(notice.id)}
           />
         ))}
       </div>
     )
   }
   if (cliGroups.some((group) => group.rows.length > 0)) {
+    // Agent CLIs keep their own list, with Update and Update all as before.
     sections.push(
       <AgentCliUpdateList
         key="clis"
