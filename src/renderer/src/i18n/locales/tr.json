@@ -31365,8 +31365,6 @@
     "copyCommand": "Kopyala",
     "manualHint": "Terminalde çalıştırın:",
     "noOutput": "Komut çıktı vermedi.",
-    "heading_one": "{{count}} CLI güncellemesi var",
-    "heading_other": "{{count}} CLI güncellemesi var",
     "updateAll": "Tümünü güncelle",
     "statusUpdating": "CLI'ler güncelleniyor",
     "statusUpdatingTooltip": "Ajan CLI'leri güncelleniyor",

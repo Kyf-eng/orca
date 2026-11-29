@@ -31246,8 +31246,6 @@
     "copyCommand": "복사",
     "manualHint": "터미널에서 실행:",
     "noOutput": "명령이 아무것도 출력하지 않았습니다.",
-    "heading_one": "CLI 업데이트 {{count}}개 사용 가능",
-    "heading_other": "CLI 업데이트 {{count}}개 사용 가능",
     "updateAll": "모두 업데이트",
     "thisComputer": "이 컴퓨터",
     "statusUpdating": "CLI 업데이트 중",

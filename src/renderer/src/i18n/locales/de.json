@@ -30913,8 +30913,6 @@
     "copyCommand": "Kopieren",
     "manualHint": "In einem Terminal ausführen:",
     "noOutput": "Der Befehl hat nichts ausgegeben.",
-    "heading_one": "{{count}} CLI-Update verfügbar",
-    "heading_other": "{{count}} CLI-Updates verfügbar",
     "updateAll": "Alle aktualisieren",
     "thisComputer": "Dieser Computer",
     "statusUpdating": "CLIs werden aktualisiert",

@@ -42,8 +42,6 @@
     "devinProduct": "Devin CLI",
     "gooseProduct": "Goose CLI",
     "grokProduct": "Grok Build",
-    "heading_one": "{{count}} CLI update available",
-    "heading_other": "{{count}} CLI updates available",
     "hermesProduct": "Hermes Agent",
     "kiloProduct": "Kilo CLI",
     "kimiProduct": "Kimi Code",

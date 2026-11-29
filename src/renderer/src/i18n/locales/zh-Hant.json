@@ -30526,7 +30526,6 @@
     "copyCommand": "複製",
     "manualHint": "在終端機中執行：",
     "noOutput": "此指令沒有任何輸出。",
-    "heading_other": "{{count}} 個 CLI 有可用更新",
     "updateAll": "全部更新",
     "thisComputer": "這台電腦",
     "statusUpdating": "正在更新 CLI",

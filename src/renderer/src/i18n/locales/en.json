@@ -31406,8 +31406,6 @@
     "copyCommand": "Copy",
     "manualHint": "Run in a terminal:",
     "noOutput": "The command printed nothing.",
-    "heading_one": "{{count}} CLI update available",
-    "heading_other": "{{count}} CLI updates available",
     "updateAll": "Update all",
     "thisComputer": "This computer",
     "statusUpdating": "Updating CLIs",
@@ -31439,7 +31437,8 @@
     "toastFailedCount_one": "{{count}} update failed",
     "toastFailedCount_other": "{{count}} updates failed",
     "toastClose": "Close",
-    "queued": "Queued"
+    "queued": "Queued",
+    "sectionHeading": "CLIs"
   },
   "backgroundWorkerPaused": {
     "title": "Some background work paused after crashing repeatedly",

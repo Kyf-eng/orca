@@ -31034,7 +31034,6 @@
     "copyCommand": "复制",
     "manualHint": "在终端中运行：",
     "noOutput": "该命令没有任何输出",
-    "heading_other": "有 {{count}} 个 CLI 更新可用",
     "updateAll": "全部更新",
     "thisComputer": "此电脑",
     "statusUpdating": "正在更新 CLI",

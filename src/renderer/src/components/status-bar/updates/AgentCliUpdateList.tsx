@@ -153,10 +153,8 @@ export function AgentCliUpdateList({
       {/* Same right inset as the rows, so Update all lines up with their buttons. */}
       <div className="flex min-h-7 items-center gap-2 pr-1 pl-2">
         <span className="text-2xs font-medium text-muted-foreground">
-          {t('agentCliUpdate.heading', '{{count}} CLI updates available', {
-            count: rows.length,
-            defaultValue_one: '{{count}} CLI update available'
-          })}
+          {/* One word like the popover's other section headings; the count is on the pill. */}
+          {t('agentCliUpdate.sectionHeading', 'CLIs')}
         </span>
         {startable.length > 1 ? (
           <Button

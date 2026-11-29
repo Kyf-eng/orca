@@ -30523,7 +30523,6 @@
     "copyCommand": "コピー",
     "manualHint": "ターミナルで実行:",
     "noOutput": "コマンドの出力はありませんでした。",
-    "heading_other": "{{count}} 件の CLI アップデートがあります",
     "updateAll": "すべて更新",
     "thisComputer": "このコンピューター",
     "statusUpdating": "CLI を更新中",
