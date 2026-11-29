@@ -7,15 +7,13 @@ import Animated, {
   withTiming,
   type SharedValue
 } from 'react-native-reanimated'
-import { useReducedMotionEnabled } from '../../platform/accessibility/use-reduced-motion'
+import { useReduceMotion } from '../../platform/accessibility/use-reduced-motion'
 import { BOTTOM_DRAWER_EASING } from '../bottom-drawer/bottom-drawer-constants'
 // The same 200 ms as Reduce Motion's cross-fade: content fades while its box eases.
-import {
-  REDUCED_MOTION_FADE_MS as CONTENT_FADE_MS,
-  SHEET_HEIGHT_DURATION_MS as BOTTOM_DRAWER_HEIGHT_DURATION_MS
-} from './sheet-motion-values'
+import { REDUCED_MOTION_FADE_MS as CONTENT_FADE_MS, CONTENT_RESIZE_MS } from './sheet-motion-values'
 
-const HEIGHT_TIMING = { duration: BOTTOM_DRAWER_HEIGHT_DURATION_MS, easing: BOTTOM_DRAWER_EASING }
+// DisclosureChevron turns on the same timing, so a disclosure's box and chevron move together.
+const HEIGHT_TIMING = { duration: CONTENT_RESIZE_MS, easing: BOTTOM_DRAWER_EASING }
 
 type AutoHeightProps = {
   children: ReactNode
@@ -33,7 +31,7 @@ type AutoHeightProps = {
  * and shrinks instead of jumping. The first measurement lands without motion.
  */
 export function AutoHeight({ children, maxHeight, open = true }: AutoHeightProps) {
-  const reducedMotion = useReducedMotionEnabled()
+  const reducedMotion = useReduceMotion()
   const [measured, setMeasured] = useState(false)
   const [contentMounted, setContentMounted] = useState(open)
   if (open && !contentMounted) {
@@ -127,10 +125,10 @@ export function Presence({
 function easeHeight(
   height: SharedValue<number>,
   next: number,
-  reducedMotion: boolean | null,
+  reducedMotion: boolean,
   onDone?: () => void
 ): void {
-  if (reducedMotion === true) {
+  if (reducedMotion) {
     height.value = next
     onDone?.()
     return
