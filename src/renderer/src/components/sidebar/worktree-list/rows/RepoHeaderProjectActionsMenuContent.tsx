@@ -5,6 +5,7 @@ import {
   EyeOff,
   FolderInput,
   FolderTree,
+  MessageSquarePlus,
   // `Shapes` is lucide-react's own export name; exempted in config/oxlint-anti-slop.json.
   Shapes,
   SlidersHorizontal,
@@ -34,8 +35,11 @@ import {
   effectiveExternalWorktreeVisibility,
   isLegacyRepoForExternalWorktreeVisibility
 } from '../../../../../../shared/worktree/visibility/external-worktree-visibility'
+import { isEligibleBotGroupRepo } from '@/components/bots/bot-group-project-targets'
+import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
 import { setProjectHidden } from '../../hidden-projects/set-project-hidden'
 import { stopRepoHeaderMenuEvent } from './header-event-guards'
+import { openNewGroupChatForRepo } from './ProjectBoundBotGroups'
 import type { RepoHeaderProjectActions } from './repo-header-project-actions'
 
 function getWorktreeVisibilityMenuLabel(
@@ -73,6 +77,10 @@ export function RepoHeaderProjectActionsMenuContent({
   actions: RepoHeaderProjectActions
 }): React.JSX.Element {
   const t = useTranslate()
+  const botsEnabled = useBotsEnabled()
+  const repoEligible = isEligibleBotGroupRepo(repo)
+  const bots = useBots(botsEnabled && repoEligible)
+  const canCreateGroupChat = botsEnabled && repoEligible && bots.length >= 2
   return (
     <DropdownMenuContent
       align="end"
@@ -86,6 +94,15 @@ export function RepoHeaderProjectActionsMenuContent({
       onClick={stopRepoHeaderMenuEvent}
       onKeyDown={stopRepoHeaderMenuEvent}
     >
+      {canCreateGroupChat ? (
+        <>
+          <DropdownMenuItem onSelect={() => openNewGroupChatForRepo(repo)}>
+            <MessageSquarePlus className="size-3.5" />
+            {t('bots.groups.newProjectGroupChat', 'New Group Chat')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      ) : null}
       <DropdownMenuItem onSelect={() => actions.onOpenRepoSettings(repo.id)}>
         <SlidersHorizontal className="size-3.5" />
         {t('auto.components.sidebar.WorktreeList.2cdffbc728', 'Project Settings')}

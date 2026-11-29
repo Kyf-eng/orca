@@ -259,6 +259,12 @@ export function createStructuredMailboxPointerHost(
       if (!host) {
         return { kind: 'unattached' }
       }
+      const finish = (
+        result: Awaited<ReturnType<StructuredMailboxPointerHost['send']>>
+      ): Awaited<ReturnType<StructuredMailboxPointerHost['send']>> => {
+        owner?.afterSend?.(input, result)
+        return result
+      }
       let outcome: StructuredSessionTurnOutcome
       try {
         outcome = await sendAgentTurn({
@@ -282,10 +288,13 @@ export function createStructuredMailboxPointerHost(
                 restoredMailNeedsRunningAgent(input.mailboxHandle) &&
                 !running
               ) {
-                throw new StructuredMailNoRunningAgentError()
+                throw new StructuredMailRefusedError()
               }
               if (!input.stillOwed()) {
                 throw new StructuredMailObsoleteError()
+              }
+              if (owner?.mailHeld(input.sessionId)) {
+                throw new StructuredMailRefusedError()
               }
               owner?.beforeSend(input)
             },
@@ -294,26 +303,29 @@ export function createStructuredMailboxPointerHost(
         })
       } catch (error) {
         if (error instanceof StructuredMailObsoleteError) {
-          return { kind: 'obsolete' }
+          return finish({ kind: 'obsolete' })
         }
-        if (error instanceof StructuredMailNoRunningAgentError) {
-          return { kind: 'refused' }
+        if (error instanceof StructuredMailRefusedError) {
+          return finish({ kind: 'refused' })
         }
+        owner?.afterSend?.(input, { kind: 'refused' })
         throw error
       }
       switch (outcome.kind) {
         case 'refused':
-          return outcome.refusal.code === AGENT_SESSION_NOT_ATTACHED.code
-            ? { kind: 'unattached' }
-            : { kind: 'refused' }
+          return finish(
+            outcome.refusal.code === AGENT_SESSION_NOT_ATTACHED.code
+              ? { kind: 'unattached' }
+              : { kind: 'refused' }
+          )
         case 'queued':
-          return { kind: 'queued' }
+          return finish({ kind: 'queued' })
         case 'sent':
-          return { kind: 'sent', state: outcome.submission?.dispatchState ?? 'unknown' }
+          return finish({ kind: 'sent', state: outcome.submission?.dispatchState ?? 'unknown' })
       }
     }
   }
 }
 
 class StructuredMailObsoleteError extends Error {}
-class StructuredMailNoRunningAgentError extends Error {}
+class StructuredMailRefusedError extends Error {}

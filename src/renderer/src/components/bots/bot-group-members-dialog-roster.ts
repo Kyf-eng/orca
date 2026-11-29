@@ -2,15 +2,110 @@ import { translate } from '@/i18n/i18n'
 import { stampBotHost } from '@/lib/bot-catalog-snapshot'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type {
+  BotGroup,
+  BotGroupReplyMode,
+  BotGroupRoleKind
+} from '../../../../shared/bots/bot-group'
+import {
+  botGroupMissing,
+  botGroupPickOrder,
+  botGroupUnchanged
+} from '../../../../shared/bots/bot-group-pick'
 import {
   LOCAL_EXECUTION_HOST_ID,
   parseRoutableExecutionHostId,
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
+import { filterByName, FILTER_FROM } from './BotPickList'
+import { missingGroupFieldText } from './bot-group-members-dialog-save'
 
 // The members dialog's roster across computers: which hosts a room here can hold, and how a
 // group's saved remote members map to and from the catalog's bots.
+
+export function deriveBotGroupDialogRoster(args: {
+  group: BotGroup | undefined
+  canMix: boolean
+  allBots: readonly Bot[]
+  savedKeys: readonly string[]
+  effectiveSelected: readonly string[]
+  effectiveName: string
+  activeHostId: ExecutionHostId
+  query: string
+  filterUsed: boolean
+}) {
+  const { group, canMix, allBots, savedKeys, effectiveSelected, effectiveName } = args
+  const defaultKey =
+    group?.replyMode.kind === 'bot'
+      ? botRefKey({ hostId: group.hostId, id: group.replyMode.botId })
+      : null
+  const removedDefault = defaultKey !== null && !effectiveSelected.includes(defaultKey)
+  const defaultName = allBots.find((bot) => botRefKey(bot) === defaultKey)?.name
+  const order = botGroupPickOrder([...savedKeys], effectiveSelected)
+  const picked = order.flatMap((key) => allBots.find((bot) => botRefKey(bot) === key) ?? [])
+  const pickHosts = new Set(picked.map((bot) => bot.hostId))
+  const hostedHere = group ? group.hostId === LOCAL_EXECUTION_HOST_ID : pickHosts.size > 1
+  const needsLocal =
+    canMix && hostedHere && order.length > 0 && !pickHosts.has(LOCAL_EXECUTION_HOST_ID)
+  const missing = needsLocal
+    ? group
+      ? translate(
+          'bots.groups.needsLocalBot',
+          'This group needs at least one bot on this computer.'
+        )
+      : translate('bots.groups.pickLocalBot', 'Pick a bot on this computer')
+    : missingGroupFieldText(botGroupMissing(order.length, effectiveName, group !== undefined))
+  const shownBots = filterByName(allBots, args.query, (bot) => bot.name)
+  const showFilter =
+    allBots.length > FILTER_FROM || (!group && (args.query !== '' || args.filterUsed))
+  const noMatches = shownBots.length === 0 && args.query.trim() !== ''
+  const shownByHost = group ? null : Map.groupBy(shownBots, (bot) => bot.hostId)
+  const pickHost = group?.hostId ?? picked[0]?.hostId ?? null
+  const elsewhere = (bot: Bot) =>
+    canMix ? !mixable(bot.hostId) : pickHost !== null && bot.hostId !== pickHost
+  const someElsewhere = shownBots.some(elsewhere)
+  const localPicked = picked.filter((bot) => bot.hostId === args.activeHostId)
+  return {
+    removedDefault,
+    defaultName,
+    order,
+    picked,
+    pickHostsCount: pickHosts.size,
+    missing,
+    shownBots,
+    showFilter,
+    noMatches,
+    shownByHost,
+    elsewhere,
+    someElsewhere,
+    localPicked
+  }
+}
+
+export function isBotGroupEditUnchanged(args: {
+  group: BotGroup | undefined
+  savedKeys: readonly string[]
+  effectiveName: string
+  order: readonly string[]
+  projectChanged: boolean
+  effectiveReplyMode: BotGroupReplyMode | null
+  effectiveRoles: Readonly<Record<string, BotGroupRoleKind>>
+}): boolean {
+  const { group } = args
+  if (!group || args.projectChanged || args.effectiveReplyMode !== null) {
+    return false
+  }
+  const savedRoles = Object.fromEntries(
+    group.members.flatMap((m) => (m.roleKind ? [[m.botId, m.roleKind]] : []))
+  )
+  return (
+    botGroupUnchanged(
+      { name: group.name, botIds: [...args.savedKeys] },
+      args.effectiveName,
+      args.order
+    ) && JSON.stringify(savedRoles) === JSON.stringify(args.effectiveRoles)
+  )
+}
 
 /** A room here can hold this computer's bots and paired computers' bots, never an SSH host's. */
 export function mixable(hostId: ExecutionHostId): boolean {

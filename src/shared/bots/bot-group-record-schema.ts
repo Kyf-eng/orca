@@ -3,6 +3,23 @@ import { BotAgentReadSchema, BotNameSchema } from '../bot-types'
 import { BotAvatarColorSchema } from './bot-avatar-color'
 import { BotStoredOutfitSchema } from './bot-avatar-outfit'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
+import { BotGroupProjectConfigSchema, BotGroupRoleKindSchema } from './bot-group-project-schema'
+
+export {
+  BotGroupIsolationModeSchema,
+  BotGroupMergePolicySchema,
+  BotGroupProjectBindingInputSchema,
+  BotGroupProjectConfigSchema,
+  BotGroupRoleKindSchema,
+  normalizeBotGroupProjectWorkspaceKey,
+  type BotGroupInitProjectGitInput,
+  type BotGroupInitProjectGitResult,
+  type BotGroupIsolationMode,
+  type BotGroupMergePolicy,
+  type BotGroupProjectBindingInput,
+  type BotGroupProjectConfig,
+  type BotGroupRoleKind
+} from './bot-group-project-schema'
 
 // Read back through readBotFailure, which drops a code this build doesn't know.
 export const StoredBotFailureSchema = lazyZodSchema(() =>
@@ -28,6 +45,7 @@ export const BotGroupMemberSchema = lazyZodSchema(() =>
   z.object({
     botId: z.string().min(1),
     sessionId: z.string().min(1),
+    roleKind: BotGroupRoleKindSchema.optional(),
     stoppedThroughSequence: z.number().int().nonnegative().optional()
   })
 )
@@ -118,6 +136,7 @@ export const BotGroupSchema = lazyZodSchema(() =>
     formerSessionIds: FormerSessionIds,
     threads: z.array(BotGroupThreadSchema).optional(),
     replyMode: BotGroupReplyMode,
+    projectConfig: BotGroupProjectConfigSchema.optional().catch(undefined),
     /** Listed beside the record, never in it: its place in the sidebar, set by a drag. */
     sidebarOrder: z.number().int().nonnegative().optional(),
     /** Listed beside the record, never in it. Older hosts list neither. */

@@ -18,7 +18,7 @@ import { closeMemberChat } from './bot-mail-chat'
 /** Reads persisted session workspace/launch directories so frozen or hidden turns resolve links without status-feed activity. */
 export function readBotGroupSessionLocations(
   bots: readonly Pick<Bot, 'id' | 'folderWorkspaceId'>[],
-  group: Pick<BotGroup, 'members'>,
+  group: Pick<BotGroup, 'members' | 'formerSessionIds' | 'projectConfig'>,
   messages: readonly Pick<BotGroupMessage, 'turns'>[]
 ): Record<string, BotGroupSessionLocation> | undefined {
   const store = getStructuredAgentSessionHost()?.deps.store
@@ -27,6 +27,7 @@ export function readBotGroupSessionLocations(
   }
   const locations: Record<string, BotGroupSessionLocation> = {}
   const botById = new Map(bots.map((bot) => [bot.id, bot]))
+  const formerIds = new Set(group.formerSessionIds ?? [])
   const recordLocation = (sessionId: string, botId: string) => {
     if (locations[sessionId]) {
       return
@@ -40,9 +41,11 @@ export function readBotGroupSessionLocations(
       }
       return
     }
-    const bot = botById.get(botId)
-    if (bot) {
-      locations[sessionId] = { workspaceId: folderWorkspaceKey(bot.folderWorkspaceId) }
+    if (!group.projectConfig || formerIds.has(sessionId)) {
+      const bot = botById.get(botId)
+      if (bot) {
+        locations[sessionId] = { workspaceId: folderWorkspaceKey(bot.folderWorkspaceId) }
+      }
     }
   }
   for (const member of group.members) {
@@ -61,6 +64,10 @@ export async function closeBotGroupSessions(
   groups: BotGroupRuntime,
   sessions: readonly BotGroupMember[]
 ): Promise<void> {
+  groups.turnSerializer.noteSessionsClosed(
+    groups,
+    sessions.map((member) => member.sessionId)
+  )
   await Promise.allSettled(sessions.map((member) => closeMemberChat(groups.runtime, member)))
 }
 
@@ -93,13 +100,17 @@ export async function retireBotGroupMembers(
     groups.changed()
     return group
   }
-  const host = await requireStructuredHost(groups.runtime)
   const frozen = new Map<string, ReturnType<typeof indexBotGroupJournal>>()
   const messages = groups.store.messages(group.id, Number.MAX_SAFE_INTEGER)
+  let host: Awaited<ReturnType<typeof requireStructuredHost>> | null = null
   for (const { sessionId } of leaving) {
     const operationIds = messages.flatMap((message) =>
       message.turns.flatMap((turn) => (turn.sessionId === sessionId ? [turn.operationId] : []))
     )
+    if (operationIds.length === 0) {
+      continue
+    }
+    host ??= await requireStructuredHost(groups.runtime)
     const { snapshot } = await (
       await host.journalReads(sessionId)
     ).operationWindow({ operationIds })

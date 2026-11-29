@@ -12,11 +12,14 @@ import { UsageCallParams } from '../backend/backend-service-contract'
 import {
   BotGroupCreate,
   BotGroupDelete,
+  BotGroupInitProjectGit,
   BotGroupNewThread,
   BotGroupRead,
   BotGroupRenameThread,
   BotGroupReorder,
   BotGroupSend,
+  BotGroupSquadTemplateDelete,
+  BotGroupSquadTemplateSave,
   BotGroupStop,
   BotGroupUpdate
 } from '../bots/bot-group'
@@ -1397,6 +1400,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.googleSetup.write': GoogleSetupWrite,
   'bots.groups.create': BotGroupCreate,
   'bots.groups.delete': BotGroupDelete,
+  'bots.groups.initProjectGit': BotGroupInitProjectGit,
   'bots.groups.list': null,
   'bots.groups.newThread': BotGroupNewThread,
   'bots.groups.read': BotGroupRead,
@@ -1404,6 +1408,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.groups.reorder': BotGroupReorder,
   'bots.groups.send': BotGroupSend,
   'bots.groups.stop': BotGroupStop,
+  'bots.groups.templates.delete': BotGroupSquadTemplateDelete,
+  'bots.groups.templates.list': null,
+  'bots.groups.templates.save': BotGroupSquadTemplateSave,
   'bots.groups.update': BotGroupUpdate,
   'bots.import.done': BotImportDoneCard,
   'bots.import.plan': BotImportPlanCard,

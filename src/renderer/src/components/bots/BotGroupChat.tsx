@@ -44,6 +44,7 @@ import { BotGroupRemoteAsk } from './BotGroupRemoteAsk'
 import { BotGroupTranscriptRows, useBotGroupTranscriptRows } from './bot-group-transcript-rows'
 import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
 import { BotGroupApprovalDock } from './BotGroupApprovalDock'
+import { BotGroupChatHeader } from './BotGroupChatHeader'
 import {
   readNativeChatDraftCache,
   writeNativeChatDraftCache
@@ -279,6 +280,14 @@ export function BotGroupChat({
   return (
     <NativeChatPaneFileDropSurface className="relative flex h-full min-h-0 min-w-0 w-full">
       <NativeChatSurface surface={surface} working={working} data-bot-group={group?.id}>
+        {group ? (
+          <BotGroupChatHeader
+            group={group}
+            onGroupUpdated={(saved) =>
+              apply({ kind: 'group', group: botGroupRoom(saved, threadId) })
+            }
+          />
+        ) : null}
         {group
           ? readers.map((turn) => (
               <BotGroupSessionReader

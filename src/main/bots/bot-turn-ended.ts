@@ -1,5 +1,10 @@
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { botGroupRoomOfSession, markBotGroupRoomUnread } from './bot-group-runtime'
+import { isBotGroupMemberSession } from '../../shared/bots/bot-group'
+import {
+  botGroupRoomOfSession,
+  markBotGroupRoomUnread,
+  runtimeBotGroups
+} from './bot-group-runtime'
 import type { BotGroupRoomOfSession } from '../runtime/agent-session/lifecycle/structured-agent-session-mobile-attention'
 import type { BotRecentChatsSection } from './bot-recent-chats'
 import {
@@ -34,6 +39,10 @@ export function botTurnEnded(
   turnId: string,
   ended?: TurnEndedVerdict
 ): void {
+  if (isBotGroupMemberSession(sessionId)) {
+    const groups = runtimeBotGroups(runtime)
+    groups.turnSerializer.noteSessionSettled(groups, sessionId)
+  }
   void import('../runtime/rpc/methods/orchestration/messaging/bot-request-outcome')
     .then(({ settleBotRequestTurn }) => settleBotRequestTurn(runtime, sessionId, turnId, ended))
     .catch((error: unknown) => console.warn('[bots] could not settle a bot request turn', error))
@@ -112,12 +121,17 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
   return {
     turnEnded: (sessionId, turnId, ended) => botTurnEnded(runtime, sessionId, turnId, ended),
     turnReplied: (sessionId, turnId) => botTurnReplied(runtime, sessionId, turnId),
-    requestFailed: (failure) =>
+    requestFailed: (failure) => {
+      if (isBotGroupMemberSession(failure.sessionId)) {
+        const groups = runtimeBotGroups(runtime)
+        groups.turnSerializer.noteSessionSettled(groups, failure.sessionId, failure.id)
+      }
       void import('../runtime/rpc/methods/orchestration/messaging/bot-request-outcome')
         .then(({ settleBotRequestFailure }) => settleBotRequestFailure(runtime, failure))
         .catch((error: unknown) =>
           console.warn('[bots] could not settle a failed bot request', error)
-        ),
+        )
+    },
     groupRoomOf: (sessionId) => botGroupRoomOfSession(runtime, sessionId),
     // A stalled read never holds a message back: past the bound, this turn goes without it.
     // With the bot's live work, which rides the same resend-on-change key; a slow live-work read

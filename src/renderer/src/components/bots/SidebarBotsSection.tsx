@@ -21,6 +21,8 @@ import {
 } from '../../../../shared/workspace/identity/workspace-scope'
 import { botGroupMemberBots } from '../../../../shared/bots/bot-sidebar-entries'
 import { getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
+import { isBotGroupProjectMountedInSidebar } from './bot-group-project-matching'
+import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import { readBotHostState } from '@/lib/bot-catalog-snapshot'
 import { BotSidebarDragFrame, BotSidebarEntry, type BotSidebarEntryDrag } from './BotSidebarEntry'
 import { BotGroupRow } from './BotGroupRow'
@@ -80,15 +82,35 @@ export function SidebarBotsSection({
     setNewBotOpen(true)
   }
   const [importOpen, setImportOpen] = useState(false)
-  const [editingGroup, setEditingGroup] = useState<BotGroup | 'new' | null>(null)
+  const [editingGroup, setEditingGroup] = useState<{
+    group?: BotGroup
+    focusProjectPicker?: boolean
+  } | null>(null)
   const [pendingRenameKey, setPendingRenameKey] = useState<string | null>(null)
-  // Bots and groups share one list and one order; the folded header shows bots only.
+  const sidebarBody = useAppStore((s) => s.sidebarBody)
+  const repos = useAppStore((s) => s.repos)
+  const allFolderWorkspaces = useAppStore(selectFolderWorkspaces)
+  // Bots and groups share one list and one order; project-bound groups mount under their project in Workspaces view.
   const savedEntries = useMemo(
     () => getHostKeyedBotSidebarEntries(bots, groups, folderWorkspaces),
     [bots, groups, folderWorkspaces]
   )
+  const visibleSavedEntries = useMemo(
+    () =>
+      sidebarBody === 'agents'
+        ? savedEntries
+        : savedEntries.filter(
+            (entry) =>
+              entry.kind !== 'group' ||
+              !isBotGroupProjectMountedInSidebar(repos, allFolderWorkspaces, entry.group)
+          ),
+    [sidebarBody, savedEntries, repos, allFolderWorkspaces]
+  )
   // Compute home & worker statuses once and share across sorting and folded preview.
-  const savedHomes = useMemo(() => savedEntries.map((entry) => entry.home), [savedEntries])
+  const savedHomes = useMemo(
+    () => visibleSavedEntries.map((entry) => entry.home),
+    [visibleSavedEntries]
+  )
   const savedHomeWorkers = useBotHomeWorkers(savedHomes)
   const homeWorkersByHostIdentity = useMemo(
     () =>
@@ -100,7 +122,7 @@ export function SidebarBotsSection({
       ),
     [savedHomes, savedHomeWorkers]
   )
-  const entries = useBotSidebarArrangement(savedEntries, savedHomeWorkers)
+  const entries = useBotSidebarArrangement(visibleSavedEntries, savedHomeWorkers)
   const listRef = useRef<HTMLDivElement>(null)
   // Search shows the list in place and nothing drags while it is open. Its toggle lives only in the
   // unfolded header, so a search always starts unfolded.
@@ -255,7 +277,7 @@ export function SidebarBotsSection({
                 canCreateGroup={bots.length >= 2}
                 onNewBot={openNewBot}
                 onImport={() => setImportOpen(true)}
-                onNewGroup={() => setEditingGroup('new')}
+                onNewGroup={() => setEditingGroup({})}
               />
             </>
           )
@@ -318,7 +340,10 @@ export function SidebarBotsSection({
                           members={botGroupMemberBots(entry.group, bots)}
                           isActive={activeGroupId === entry.group.id}
                           onOpen={onOpenBot}
-                          onManageMembers={() => setEditingGroup(entry.group)}
+                          onManageMembers={() => setEditingGroup({ group: entry.group })}
+                          onBindProject={() =>
+                            setEditingGroup({ group: entry.group, focusProjectPicker: true })
+                          }
                           onDelete={() => void deleteGroup(entry.group)}
                           dragHandle={draggable}
                         />
@@ -359,7 +384,8 @@ export function SidebarBotsSection({
       ) : null}
       {editingGroup ? (
         <LazyBotGroupMembersDialog
-          group={editingGroup === 'new' ? undefined : editingGroup}
+          group={editingGroup.group}
+          focusProjectPicker={editingGroup.focusProjectPicker}
           onClose={() => setEditingGroup(null)}
         />
       ) : null}

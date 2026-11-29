@@ -30,8 +30,14 @@ import {
 } from './notice-rows'
 import { renderWorktreeItemRow, type WorktreeItemRowContext } from './item-row'
 import { LineageGuides } from './lineage-guides'
+import {
+  ProjectBoundBotGroups,
+  resolveLeadingSectionHeaderRepo,
+  sectionHasWorkspaceRowBelowHeader
+} from './ProjectBoundBotGroups'
 import { renderWorktreeSectionHeaderRow } from './SectionHeader'
 import { getCollapsibleSectionHeaderKeys } from './header-event-guards'
+import { PINNED_GROUP_KEY } from '../../../../../../shared/sidebar-list/sections/group-keys'
 import type { SectionHeaderRowContext } from './section-header-row-context'
 import type { WorktreeRowDragState } from '../drag/row-state'
 import type { Translate } from '@/i18n/use-translate'
@@ -131,6 +137,7 @@ export function renderWorktreeVirtualRow(
   }
 
   if (row.type === 'header') {
+    const hasChildRowsBelowHeader = sectionHasWorkspaceRowBelowHeader(ctx.renderRows, vItem.index)
     return renderWorktreeSectionHeaderRow(
       {
         ctx: ctx.header,
@@ -144,6 +151,7 @@ export function renderWorktreeVirtualRow(
           firstHeaderIndex: ctx.firstHeaderIndex
         }),
         collapsibleHeaderKeys: getCollapsibleSectionHeaderKeys(ctx.renderRows),
+        hasChildRowsBelowHeader,
         measureVirtualRowElement: ctx.measureVirtualRowElement
       },
       t
@@ -203,6 +211,18 @@ export function renderWorktreeVirtualRow(
     ({ start, end }) => frame.root >= start && frame.root <= end
   )
 
+  const leadingHeaderRepo =
+    ctx.groupBy === 'repo'
+      ? resolveLeadingSectionHeaderRepo(ctx.renderRows, vItem.index)
+      : undefined
+  const trailingFlatRepo =
+    ctx.groupBy !== 'repo' &&
+    !folder &&
+    row.worktree.isMainWorktree &&
+    row.sectionKey !== PINNED_GROUP_KEY
+      ? row.repo
+      : undefined
+
   return (
     <div
       key={vItem.key}
@@ -235,6 +255,14 @@ export function renderWorktreeVirtualRow(
           : undefined
       }
     >
+      {leadingHeaderRepo ? (
+        <ProjectBoundBotGroups
+          repo={leadingHeaderRepo}
+          indent={14}
+          className="pt-0.5 pb-1"
+          onOpenGroup={ctx.item.onWorktreeCardClick}
+        />
+      ) : null}
       <div
         className="relative"
         data-worktree-lineage-row={frame.guides ? '' : undefined}
@@ -262,6 +290,14 @@ export function renderWorktreeVirtualRow(
                 frame,
                 activeFamily && frame.root === vItem.index
               )}
+          {trailingFlatRepo ? (
+            <ProjectBoundBotGroups
+              repo={trailingFlatRepo}
+              indent={frame.left + 14}
+              className="pt-1"
+              onOpenGroup={ctx.item.onWorktreeCardClick}
+            />
+          ) : null}
         </div>
       </div>
     </div>

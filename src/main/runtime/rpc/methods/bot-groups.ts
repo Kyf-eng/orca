@@ -1,7 +1,10 @@
 import {
   BotGroupCreate,
+  BotGroupInitProjectGit,
   BotGroupRead,
   BotGroupSend,
+  BotGroupSquadTemplateDelete,
+  BotGroupSquadTemplateSave,
   BotGroupUpdate,
   BotGroupStop,
   BotGroupDelete,
@@ -155,6 +158,41 @@ export const BOT_GROUP_METHODS = [
       assertBotGroupOwner(context)
       await runtimeBotGroups(context.runtime).delete(params.groupId)
       return { deleted: true }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.templates.list',
+    permission: 'workspace',
+    params: null,
+    handler: (_params, { runtime }) => ({
+      templates: runtime.bots.enabled() ? runtimeBotGroups(runtime).listTemplates() : []
+    })
+  }),
+  defineMethod({
+    name: 'bots.groups.templates.save',
+    permission: 'workspace',
+    params: BotGroupSquadTemplateSave,
+    handler: (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).saveTemplate(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.templates.delete',
+    permission: 'workspace',
+    params: BotGroupSquadTemplateDelete,
+    handler: (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).deleteTemplate(params.templateId)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.initProjectGit',
+    permission: 'workspace',
+    params: BotGroupInitProjectGit,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).initProjectGit(params.folderWorkspaceId)
     }
   })
 ]

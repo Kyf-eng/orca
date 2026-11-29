@@ -39,10 +39,7 @@ import {
   ProjectGroupCreateWorkspaceButton,
   ProjectGroupHeaderMenu
 } from './project-group-header-actions'
-import {
-  RepoHeaderCreateWorkspaceButton,
-  RepoHeaderProjectActionsMenu
-} from './repo-header-project-actions'
+import { ProjectBoundBotGroups, RepoHeaderActionsCluster } from './ProjectBoundBotGroups'
 import {
   handleRepoHeaderCollapseAffordancePointerDown,
   shouldIgnoreRepoHeaderToggle,
@@ -61,6 +58,7 @@ export function renderWorktreeSectionHeaderRow(
     hasStickyHost: boolean
     hasHeaderTopSpacing: boolean
     collapsibleHeaderKeys: ReadonlySet<string>
+    hasChildRowsBelowHeader?: boolean
     measureVirtualRowElement: (element: HTMLDivElement | null) => void
   },
   t?: Translate
@@ -387,27 +385,21 @@ export function renderWorktreeSectionHeaderRow(
             ) : null}
 
             {row.repo && ctx.groupBy === 'repo' ? (
-              <RepoHeaderProjectActionsMenu
+              <RepoHeaderActionsCluster
                 repo={row.repo}
                 hostRepos={row.hostRepos}
                 label={label}
                 projectGroups={ctx.projectGroups}
                 actions={ctx.projectActions}
-              />
-            ) : null}
-
-            {row.repo && ctx.groupBy === 'repo' ? (
-              <RepoHeaderCreateWorkspaceButton
-                key={`${row.repo.executionHostId ?? 'local'}:${row.repo.connectionId ?? ''}`}
-                repo={row.repo}
-                label={label}
                 pinHost={isSingleHostProjectHeader(row)}
-                onCreateForRepo={ctx.projectActions.onCreateForRepo}
               />
             ) : null}
           </ProjectHeaderActions>
         </div>
       </ProjectHeaderHostTooltip>
+      {row.repo && ctx.groupBy === 'repo' && !args.hasChildRowsBelowHeader && !isHeaderCollapsed ? (
+        <ProjectBoundBotGroups repo={row.repo} indent={14} className="pt-0.5 pb-1" />
+      ) : null}
     </div>
   )
 }

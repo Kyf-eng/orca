@@ -2,7 +2,7 @@
 // faces) opening its member list, its name, a counts-only line, then the filter, gear and more.
 import { Suspense, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
-import { MoreHorizontal, Settings, Trash2, Users } from 'lucide-react'
+import { FolderGit2, FolderInput, MoreHorizontal, Settings, Trash2, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -89,7 +89,7 @@ export function BotGroupPanelHeader({
   const t = useTranslate()
   // The group's own server, so an empty room still says it is down.
   const offline = useBotHostOffline(group.hostId)
-  const [managing, setManaging] = useState(false)
+  const [managing, setManaging] = useState<'members' | 'project' | null>(null)
   const deleteGroup = useBotGroupDelete()
   const names = members.slice(0, NAMED).map((bot) => bot.name)
   const membersLabel =
@@ -198,7 +198,7 @@ export function BotGroupPanelHeader({
             variant="ghost"
             size="icon-sm"
             aria-label={settingsLabel}
-            onClick={() => setManaging(true)}
+            onClick={() => setManaging('members')}
           >
             <Settings />
           </Button>
@@ -221,9 +221,15 @@ export function BotGroupPanelHeader({
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setManaging(true)}>
+          <DropdownMenuItem onSelect={() => setManaging('members')}>
             <Users />
             {t('bots.groups.manageMembersMenu', 'Manage members…')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setManaging('project')}>
+            {group.projectConfig ? <FolderGit2 /> : <FolderInput />}
+            {group.projectConfig
+              ? t('bots.groups.changeProjectMenu', 'Change project…')
+              : t('bots.groups.bindToProjectMenu', 'Bind to project…')}
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => void deleteGroup(group)}>
             <Trash2 />
@@ -233,7 +239,11 @@ export function BotGroupPanelHeader({
       </DropdownMenu>
       {managing ? (
         <Suspense fallback={null}>
-          <LazyBotGroupMembersDialog group={group} onClose={() => setManaging(false)} />
+          <LazyBotGroupMembersDialog
+            group={group}
+            focusProjectPicker={managing === 'project'}
+            onClose={() => setManaging(null)}
+          />
         </Suspense>
       ) : null}
     </div>

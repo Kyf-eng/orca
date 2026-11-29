@@ -1,17 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactNode
-} from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { useAppStore } from '@/store'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import { resolveWorkspaceDirectory } from '@/lib/workspace/paths/workspace-directory'
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
-import { runtimeEnvironmentSupportsCapability } from '@/runtime/rpc/compatibility/runtime-capability-proof'
-import { AGENT_SESSION_STATUS_FEED_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/view/agent-session-attention-capabilities'
 import { normalizeRuntimePathForComparison } from '../../../../shared/file-access/cross-platform-path'
 import {
   folderWorkspaceKey,
@@ -29,6 +20,12 @@ import {
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
 import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folder-workspace-types'
+import type { BotGroupProjectConfig } from '../../../../shared/bots/bot-group'
+import { resolveBotGroupProjectSummary } from './bot-group-project-targets'
+import {
+  parseSerializedStringRows as parseStringRows,
+  useLegacyRemoteStatusFeedFallback
+} from './use-bot-group-room-links'
 
 type GroupFileContext = {
   fileLinkContext: NativeChatFileLinkContext
@@ -36,29 +33,20 @@ type GroupFileContext = {
   existence: ReturnType<typeof createNativeChatFileLinkExistence>
 }
 type FileOwner = { id: string; folderWorkspaceId: string }
-type GroupMemberSessionRef = {
+type GroupRoomFileOwner = FileOwner &
+  BotOnHost & {
+    projectConfig?: BotGroupProjectConfig
+  }
+export type GroupMemberSessionRef = {
   botId: string
   sessionId: string
+  retired?: boolean
   persistedWorkspaceId?: string
   persistedLaunchDirectory?: string
 }
 
 const NO_MEMBER_SESSIONS: readonly GroupMemberSessionRef[] = []
 const NOOP_UNSUBSCRIBE = () => {}
-function parseStringRows(serialized: string): (string | null)[][] {
-  if (!serialized) {
-    return []
-  }
-  const parsed: unknown = JSON.parse(serialized)
-  if (!Array.isArray(parsed)) {
-    return []
-  }
-  return parsed.flatMap((row) =>
-    Array.isArray(row) && row.every((cell) => typeof cell === 'string' || cell === null)
-      ? [row]
-      : []
-  )
-}
 
 export function selectBotGroupTurnFileContext<T>(
   fileContexts: ReadonlyMap<string, T | null>,
@@ -76,7 +64,7 @@ const groupFileContextPools = new WeakMap<object, Map<string, GroupFileContext>>
 export function reconcileGroupFileContexts(input: {
   poolKey: object
   bots: readonly FileOwner[]
-  room: (FileOwner & BotOnHost) | undefined
+  room: GroupRoomFileOwner | undefined
   folders: readonly FolderWorkspace[]
   tabId: string
   target: RuntimeFileOperationArgs['target'] | null
@@ -85,6 +73,7 @@ export function reconcileGroupFileContexts(input: {
   sessionDirectoryKey: string
   externalWorkspacePathsKey: string
   allowUnconfirmedHomeFallback?: boolean
+  boundProjectKey?: string
 }): Map<string, GroupFileContext | null> {
   let cache = groupFileContextPools.get(input.poolKey)
   if (!cache) {
@@ -119,6 +108,12 @@ export function reconcileGroupFileContexts(input: {
       })
     }
   }
+  const [boundWorkspaceKey = '', boundDirectoryPath = ''] =
+    parseStringRows(input.boundProjectKey ?? '')[0] ?? []
+  const parsedBoundScope = boundWorkspaceKey ? parseWorkspaceKey(boundWorkspaceKey) : null
+  const boundWorktreeId =
+    parsedBoundScope?.type === 'worktree' ? parsedBoundScope.worktreeId : boundWorkspaceKey
+
   const target = input.target
   const upsertContext = (
     key: string,
@@ -171,7 +166,13 @@ export function reconcileGroupFileContexts(input: {
   }
 
   const botById = new Map(input.bots.map((bot) => [bot.id, bot]))
-  upsertContext(input.room.id, folderWorkspaceKey(home.id), home.folderPath)
+  // Owner-authored relative links resolve against the bound project workspace when configured.
+  const roomWorktreeId =
+    boundWorktreeId && boundDirectoryPath ? boundWorktreeId : folderWorkspaceKey(home.id)
+  const roomDirectoryPath =
+    boundWorktreeId && boundDirectoryPath ? boundDirectoryPath : home.folderPath
+  upsertContext(input.room.id, roomWorktreeId, roomDirectoryPath)
+
   for (const owner of input.bots) {
     const folder = hostFolders.get(owner.folderWorkspaceId)
     if (folder) {
@@ -181,30 +182,44 @@ export function reconcileGroupFileContexts(input: {
   for (const {
     botId,
     sessionId,
+    retired,
     persistedWorkspaceId,
     persistedLaunchDirectory
   } of input.memberSessions) {
-    const owner = botById.get(botId)
+    const owner = botId ? botById.get(botId) : undefined
     const fallbackFolder = owner ? hostFolders.get(owner.folderWorkspaceId) : undefined
     const summary = sessionSummaries.get(sessionId)
     const rawWorkspaceId = summary?.workspaceId ?? persistedWorkspaceId
-    if (!rawWorkspaceId && !input.allowUnconfirmedHomeFallback) {
+    const hasLocalProjectOrRetiredBinding =
+      Boolean(retired) || Boolean(boundWorktreeId && boundDirectoryPath)
+    if (
+      !rawWorkspaceId &&
+      !hasLocalProjectOrRetiredBinding &&
+      !input.allowUnconfirmedHomeFallback
+    ) {
       result.set(sessionId, null)
       continue
     }
     const parsedSummaryScope = rawWorkspaceId ? parseWorkspaceKey(rawWorkspaceId) : null
     const summaryWorktreeId =
       parsedSummaryScope?.type === 'worktree' ? parsedSummaryScope.worktreeId : rawWorkspaceId
-    const worktreeId =
-      summaryWorktreeId ?? (fallbackFolder ? folderWorkspaceKey(fallbackFolder.id) : null)
-    const isFallbackFolder =
-      worktreeId !== null &&
-      fallbackFolder !== undefined &&
-      worktreeId === folderWorkspaceKey(fallbackFolder.id)
+    // Historical retired sessions fall back to their pre-migration Bot Home; active sessions use the bound project.
+    const activeProjectWorktreeId =
+      !retired && boundWorktreeId && boundDirectoryPath ? boundWorktreeId : null
+    const activeProjectPath =
+      !retired && boundWorktreeId && boundDirectoryPath ? boundDirectoryPath : undefined
+    const fallbackWorktreeId = fallbackFolder
+      ? folderWorkspaceKey(fallbackFolder.id)
+      : folderWorkspaceKey(home.id)
+    const fallbackPath = fallbackFolder?.folderPath ?? home.folderPath
+    const worktreeId = summaryWorktreeId ?? activeProjectWorktreeId ?? fallbackWorktreeId
     const workspaceRootPath =
       (summaryWorktreeId ? resolvedWorkspacePaths.get(summaryWorktreeId) : undefined) ??
       (rawWorkspaceId ? resolvedWorkspacePaths.get(rawWorkspaceId) : undefined) ??
-      (isFallbackFolder ? fallbackFolder.folderPath : undefined)
+      (activeProjectWorktreeId && worktreeId === activeProjectWorktreeId
+        ? activeProjectPath
+        : undefined) ??
+      (worktreeId === fallbackWorktreeId ? fallbackPath : undefined)
     const cwdPath = summary?.launchDirectory ?? persistedLaunchDirectory ?? workspaceRootPath
     if (worktreeId && workspaceRootPath && cwdPath) {
       upsertContext(sessionId, worktreeId, workspaceRootPath, cwdPath)
@@ -221,11 +236,10 @@ export function reconcileGroupFileContexts(input: {
 }
 
 /** Keyed by session id and owner id: each member session's execution directory (falling back to the
- *  bot's home folder), and the room's own home for owner messages. Paths resolve in the writer's
- *  execution directory; every open lands in the room's home, beside the chat. */
+ *  bot's home folder), and the room's bound project (or home) for owner messages. */
 export function useBotGroupFileContexts(
   bots: readonly FileOwner[],
-  room: (FileOwner & BotOnHost) | undefined,
+  room: GroupRoomFileOwner | undefined,
   tabId: string,
   memberSessions: readonly GroupMemberSessionRef[] = NO_MEMBER_SESSIONS
 ) {
@@ -237,29 +251,10 @@ export function useBotGroupFileContexts(
       target && memberSessions.length > 0 ? getStructuredAgentSessionStatusFeed(target) : null,
     [target, memberSessions.length]
   )
-  const [legacyEnvironmentId, setLegacyEnvironmentId] = useState<string | null>(null)
-  const remoteEnvironmentId = target?.kind === 'environment' ? target.environmentId : null
-  useEffect(() => {
-    if (!remoteEnvironmentId || memberSessions.length === 0) {
-      return
-    }
-    let cancelled = false
-    void runtimeEnvironmentSupportsCapability(
-      remoteEnvironmentId,
-      AGENT_SESSION_STATUS_FEED_RUNTIME_CAPABILITY
-    )
-      .then((supported) => {
-        if (!cancelled) {
-          setLegacyEnvironmentId(supported ? null : remoteEnvironmentId)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [remoteEnvironmentId, memberSessions.length])
-  const allowUnconfirmedHomeFallback =
-    remoteEnvironmentId !== null && legacyEnvironmentId === remoteEnvironmentId
+  const allowUnconfirmedHomeFallback = useLegacyRemoteStatusFeedFallback(
+    target,
+    memberSessions.length > 0
+  )
   useEffect(() => (feed ? feed.activate() : undefined), [feed])
   const subscribeSessions = useCallback(
     (listener: () => void) => {
@@ -312,6 +307,15 @@ export function useBotGroupFileContexts(
       })
     )
   })
+  const boundProjectKey = useAppStore((state) => {
+    if (!room?.projectConfig || !hostId) {
+      return ''
+    }
+    const summary = resolveBotGroupProjectSummary(state, room)
+    return summary?.directoryPath
+      ? JSON.stringify([[summary.workspaceKey, summary.directoryPath]])
+      : ''
+  })
   const poolKey = useMemo(() => ({}), [])
   return useMemo(
     () =>
@@ -326,7 +330,8 @@ export function useBotGroupFileContexts(
         memberSessions,
         sessionDirectoryKey,
         externalWorkspacePathsKey,
-        allowUnconfirmedHomeFallback
+        allowUnconfirmedHomeFallback,
+        boundProjectKey
       }),
     [
       poolKey,
@@ -339,7 +344,8 @@ export function useBotGroupFileContexts(
       memberSessions,
       sessionDirectoryKey,
       externalWorkspacePathsKey,
-      allowUnconfirmedHomeFallback
+      allowUnconfirmedHomeFallback,
+      boundProjectKey
     ]
   )
 }

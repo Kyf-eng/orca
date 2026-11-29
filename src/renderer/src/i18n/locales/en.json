@@ -29513,7 +29513,48 @@
       "deliveryUnconfirmed": "Delivery unconfirmed",
       "starting": "Starting…",
       "notStarted": "Not started",
-      "renameThreadNeedsHostUpdate": "Update Orca on {{host}} to rename threads."
+      "renameThreadNeedsHostUpdate": "Update Orca on {{host}} to rename threads.",
+      "project": {
+        "unboundToast": "Unbound “{{name}}” from project",
+        "jumpTooltip": "Open project workspace",
+        "serializedBadge": "Serialized folder",
+        "serializedTooltip": "Non-Git folder: turns run one at a time to prevent concurrent file edits",
+        "menuLabel": "Project binding options",
+        "manageShort": "Project",
+        "openWorkspace": "Open project workspace",
+        "unbind": "Unbind project",
+        "label": "Project",
+        "none": "No project (Standalone group)",
+        "gitProjects": "Git projects",
+        "folderWorkspaces": "Folders"
+      },
+      "bindToProjectMenu": "Bind to project…",
+      "changeProjectMenu": "Change project…",
+      "templates": {
+        "pick": "Squad template",
+        "savedHeading": "Saved squad templates",
+        "defaultBadge": "Default",
+        "delete": "Delete selected template",
+        "saveDefault": "Save as default template",
+        "noMatchingBots": "None of this template’s bots exist here.",
+        "defaultName": "Default squad",
+        "savedToast": "Saved as default squad template"
+      },
+      "nonGit": {
+        "title": "“{{name}}” is not a Git repository yet",
+        "description": "Initialize Git for isolated bot branches, or share this folder one turn at a time.",
+        "modeLabel": "Folder collaboration mode",
+        "optionInitTitle": "Initialize Git",
+        "recommended": "Recommended",
+        "initializing": "Initializing Git repository…",
+        "optionInitBody": "Runs git init and creates an initial commit so bots can use isolated branches.",
+        "optionSerializedTitle": "Continue without Git (Serialized shared folder)",
+        "optionSerializedBody": "Turns run one at a time in the shared folder to prevent concurrent file edits.",
+        "useSerializedInstead": "Continue without Git instead"
+      },
+      "newGroupChatMenu": "New Group Chat…",
+      "newProjectGroupChatFor": "New group chat for {{project}}",
+      "newProjectGroupChat": "New Group Chat"
     },
     "google": {
       "turnOn": {

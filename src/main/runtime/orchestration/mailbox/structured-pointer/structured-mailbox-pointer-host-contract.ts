@@ -70,6 +70,10 @@ export type StructuredMailOwner = {
     messages: MessageRow[]
   ) => { messages: MessageRow[]; ended: string[] }
   beforeSend: (input: Parameters<StructuredMailboxPointerHost['send']>[0]) => void
+  afterSend?: (
+    input: Parameters<StructuredMailboxPointerHost['send']>[0],
+    outcome: StructuredPointerSendOutcome
+  ) => void
   /** The session takes no mail now (a paused bot's chat): it stays unread, and waiting cards stay queued. */
   mailHeld: (sessionId: string) => boolean
 }

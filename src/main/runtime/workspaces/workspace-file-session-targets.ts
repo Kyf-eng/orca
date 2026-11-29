@@ -8,6 +8,7 @@ import {
   type ExecutionHostId
 } from '../../../shared/execution-host/execution-host'
 import { getLocalProjectWorktreeGitOptions } from '../../workspaces/execution-host/project-runtime-git-options'
+import { launchTargetGitSelector } from './catalog/launch-target-git-selector'
 import { resolveWorktreeHostRouting } from './catalog/worktree-launch-host-repo'
 import { isFloatingWorkspaceSelector } from '../../../shared/workspace/identity/floating-workspace-worktree'
 import { RuntimeMarkdownTabOperations } from '../files/paths/runtime-markdown-tab-operations'
@@ -44,7 +45,9 @@ export abstract class RuntimeWorkspaceFileTargets extends RuntimeMarkdownTabOper
     localGitOptions?: { wslDistro?: string }
   }> {
     const store = this.requireStore()
-    const worktree = await this.resolveGitWorktreeSelector(worktreeSelector)
+    const worktree = await this.resolveGitWorktreeSelector(
+      launchTargetGitSelector(worktreeSelector) ?? worktreeSelector
+    )
     const routing = resolveWorktreeHostRouting(store.getRepos(), worktree)
     if (routing.kind === 'ambiguous') {
       throw new Error('worktree_execution_host_unresolved')
@@ -84,7 +87,9 @@ export abstract class RuntimeWorkspaceFileTargets extends RuntimeMarkdownTabOper
     }
 
     return this.runtimeFileTargetForWorktree(
-      await this.resolveGitWorktreeSelector(worktreeSelector)
+      await this.resolveGitWorktreeSelector(
+        launchTargetGitSelector(worktreeSelector) ?? worktreeSelector
+      )
     )
   }
 

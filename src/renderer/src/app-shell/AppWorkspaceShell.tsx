@@ -5,6 +5,10 @@ import { useAppStore } from '@/store/index'
 import { usePluginViewCaptureStore } from '@/store/plugins/capture/plugin-view-capture'
 import { useBotShareReceiveRequest } from '@/components/bots/sharing/bot-share-receive-open'
 import { useHandToBotRequest } from '@/components/bots/hand-to-bot/hand-to-bot-open'
+import {
+  closeBotGroupDialog,
+  useBotGroupDialogRequest
+} from '@/components/bots/bot-group-dialog-open'
 import { pendingCreationOpensNativeChat } from '@/lib/workspace/creation/pending-worktree-creation'
 import { showsFloatingRightSidebarToggle } from '@/components/right-sidebar/visibility/right-sidebar-visibility'
 import Sidebar from '../components/sidebar/index'
@@ -45,6 +49,11 @@ const PluginsPage = lazy(() => import('../components/plugins/PluginsPage'))
 const HandToBotFlow = lazy(() =>
   import('../components/bots/hand-to-bot/HandToBotFlow').then((module) => ({
     default: module.HandToBotFlow
+  }))
+)
+const BotGroupMembersDialog = lazy(() =>
+  import('../components/bots/BotGroupMembersDialog').then((module) => ({
+    default: module.BotGroupMembersDialog
   }))
 )
 const BotTemplatesDialog = lazy(() => import('../components/bots/templates/BotTemplatesDialog'))
@@ -138,6 +147,21 @@ function HandToBotMount(): React.JSX.Element | null {
   ) : null
 }
 
+function BotGroupDialogMount(): React.JSX.Element | null {
+  const request = useBotGroupDialogRequest()
+  return request ? (
+    <Suspense fallback={null}>
+      <BotGroupMembersDialog
+        key={request.key}
+        group={request.group}
+        initialProjectWorkspaceKey={request.initialProjectWorkspaceKey}
+        focusProjectPicker={request.focusProjectPicker}
+        onClose={closeBotGroupDialog}
+      />
+    </Suspense>
+  ) : null
+}
+
 function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element {
   const { activeView, hasActiveWorktree, activePendingCreationId, creationLayoutActive } = layout
   return (
@@ -154,6 +178,7 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       <BotShareReceiveMount />
       <BotTemplatesMount />
       <HandToBotMount />
+      <BotGroupDialogMount />
       <Suspense fallback={null}>
         <GitHubInstallMount />
       </Suspense>

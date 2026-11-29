@@ -12,22 +12,45 @@ import { BotGroupRemoteMemberSchema, StoredBotFailureSchema } from './bot-group-
 
 export {
   BOT_GROUP_THREAD_TITLE_MAX_LENGTH,
+  BotGroupIsolationModeSchema,
   BotGroupLatestSchema,
+  BotGroupMergePolicySchema,
   BotGroupPeerScopeSchema,
+  BotGroupProjectBindingInputSchema,
+  BotGroupProjectConfigSchema,
   BotGroupRemoteBotsSchema,
   BotGroupRemoteMemberSchema,
   BotGroupReplyMode,
+  BotGroupRoleKindSchema,
   BotGroupSchema,
   BotGroupThreadName,
   LegacyBotGroupSchema,
+  normalizeBotGroupProjectWorkspaceKey,
   type BotGroup,
+  type BotGroupInitProjectGitInput,
+  type BotGroupInitProjectGitResult,
+  type BotGroupIsolationMode,
   type BotGroupLatest,
   type BotGroupMember,
+  type BotGroupMergePolicy,
   type BotGroupPeerScope,
+  type BotGroupProjectBindingInput,
+  type BotGroupProjectConfig,
   type BotGroupRemoteMember,
+  type BotGroupRoleKind,
   type BotGroupThread,
   type LegacyBotGroup
 } from './bot-group-record-schema'
+export {
+  BotGroupSquadTemplateDelete,
+  BotGroupSquadTemplateMemberSchema,
+  BotGroupSquadTemplateSave,
+  BotGroupSquadTemplateSchema,
+  type BotGroupSquadTemplate,
+  type BotGroupSquadTemplateDeleteInput,
+  type BotGroupSquadTemplateMember,
+  type BotGroupSquadTemplateSaveInput
+} from './bot-group-template-schema'
 
 /** One native operation a post started; the bot's name, avatar and agent as they were then. */
 const BotGroupTurnSchema = lazyZodSchema(() =>

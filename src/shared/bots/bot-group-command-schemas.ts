@@ -6,18 +6,30 @@ import {
   BotGroupThreadName as ThreadName,
   BotGroupReplyMode
 } from './bot-group-schema'
+import {
+  BotGroupInitProjectGit,
+  BotGroupProjectBindingInputSchema,
+  BotGroupRoleKindSchema
+} from './bot-group-project-schema'
+import { BotGroupSquadTemplateDelete, BotGroupSquadTemplateSave } from './bot-group-template-schema'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
+
+export { BotGroupInitProjectGit, BotGroupSquadTemplateDelete, BotGroupSquadTemplateSave }
 
 const GroupId = lazyZodSchema(() => z.object({ groupId: z.string().min(1) }))
 /** A room in the group: one of its threads, or the original room when absent. */
 const Room = lazyZodSchema(() => GroupId.extend({ threadId: z.string().min(1).optional() }))
 const Revision = lazyZodSchema(() => GroupId.extend({ revision: z.number().int().positive() }))
+const MemberRoles = lazyZodSchema(() => z.record(z.string(), BotGroupRoleKindSchema))
 
 export const BotGroupCreate = lazyZodSchema(() =>
   z.object({
     name: BotNameSchema,
     botIds: z.array(z.string().min(1)).min(1).max(32),
-    remoteBots: RemoteBots.optional()
+    remoteBots: RemoteBots.optional(),
+    replyMode: BotGroupReplyMode.optional(),
+    memberRoles: MemberRoles.optional(),
+    projectConfig: BotGroupProjectBindingInputSchema.optional()
   })
 )
 
@@ -33,7 +45,10 @@ export const BotGroupUpdate = lazyZodSchema(() =>
     botIds: z.array(z.string().min(1)).min(1).max(32).optional(),
     /** The whole remote roster when present; absent keeps it. */
     remoteBots: RemoteBots.optional(),
-    replyMode: BotGroupReplyMode.optional()
+    replyMode: BotGroupReplyMode.optional(),
+    memberRoles: MemberRoles.optional(),
+    /** `undefined` keeps the current project binding; `null` clears it; an object binds or rebinds. */
+    projectConfig: BotGroupProjectBindingInputSchema.nullable().optional()
   })
 )
 

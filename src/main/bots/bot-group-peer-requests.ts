@@ -177,6 +177,15 @@ export function reserveGroupMailTurn(
     line = groups.store.message(id)
   }
   if (line) {
+    if (group.projectConfig?.isolationMode === 'shared-serialized') {
+      groups.turnSerializer.claimMailSlot(groups, {
+        groupId: group.id,
+        ...(threadId ? { threadId } : {}),
+        botId: member.botId,
+        sessionId: member.sessionId,
+        operationId: input.operationId
+      })
+    }
     groups.store.retarget(id, input.operationId)
     groups.changed(group.id)
     return
@@ -184,6 +193,15 @@ export function reserveGroupMailTurn(
   const bot = groups.runtime.bots.list().find((bot) => bot.id === member.botId)
   if (!bot || bot.paused) {
     throw new Error('This group bot is paused or unavailable.')
+  }
+  if (group.projectConfig?.isolationMode === 'shared-serialized') {
+    groups.turnSerializer.claimMailSlot(groups, {
+      groupId: group.id,
+      ...(threadId ? { threadId } : {}),
+      botId: member.botId,
+      sessionId: member.sessionId,
+      operationId: input.operationId
+    })
   }
   const botOf = (sessionId: string) =>
     groups.runtime.bots

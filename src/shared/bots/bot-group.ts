@@ -10,7 +10,10 @@ import type { BotGroup, BotGroupMember, BotGroupMessage } from './bot-group-sche
 
 export {
   BotGroupCreate,
+  BotGroupInitProjectGit,
   BotGroupRead,
+  BotGroupSquadTemplateDelete,
+  BotGroupSquadTemplateSave,
   BotGroupUpdate,
   BotGroupReorder,
   BotGroupSend,
@@ -21,19 +24,38 @@ export {
 } from './bot-group-command-schemas'
 
 export {
+  BotGroupIsolationModeSchema,
+  BotGroupMergePolicySchema,
+  BotGroupProjectBindingInputSchema,
+  BotGroupProjectConfigSchema,
   BotGroupReplyMode,
+  BotGroupRoleKindSchema,
+  BotGroupSquadTemplateMemberSchema,
+  BotGroupSquadTemplateSchema,
   botGroupOwnerMessageBlocks,
   botGroupTurnReplyText,
+  normalizeBotGroupProjectWorkspaceKey,
   withBotGroupTurnAnswer
 } from './bot-group-schema'
 export type {
   BotGroup,
+  BotGroupInitProjectGitInput,
+  BotGroupInitProjectGitResult,
+  BotGroupIsolationMode,
   BotGroupLatest,
   BotGroupMember,
+  BotGroupMergePolicy,
   BotGroupMessage,
   BotGroupMessageImage,
+  BotGroupProjectBindingInput,
+  BotGroupProjectConfig,
   BotGroupRemoteAsk,
   BotGroupRemoteMember,
+  BotGroupRoleKind,
+  BotGroupSquadTemplate,
+  BotGroupSquadTemplateDeleteInput,
+  BotGroupSquadTemplateMember,
+  BotGroupSquadTemplateSaveInput,
   BotGroupThread,
   BotGroupTurn
 } from './bot-group-schema'

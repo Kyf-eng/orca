@@ -2,8 +2,10 @@ import type { z } from 'zod'
 import type {
   BotGroup,
   BotGroupCreate,
+  BotGroupInitProjectGitResult,
   BotGroupRenameThread,
   BotGroupSend,
+  BotGroupSquadTemplateSaveInput,
   BotGroupUpdate
 } from '../../shared/bots/bot-group'
 import type {
@@ -47,6 +49,13 @@ import { groupAnswerTurn, saveGroupPeerAnswer } from './bot-group-peer-answer'
 import { noteGroupTurnMailed } from './bot-group-mention-handoffs'
 import { botGroupRoomChat } from './bot-group-automation-run'
 import { nameBotGroupMemberChats } from './bot-group-member-chat-names'
+import { initBotGroupProjectGit } from './bot-group-project-git-init'
+import {
+  deleteBotGroupSquadTemplate,
+  listBotGroupSquadTemplates,
+  saveBotGroupSquadTemplate
+} from './bot-group-templates-store'
+import { BotGroupTurnSerializer } from './bot-group-turn-serializer'
 import type { BotChatLookup } from '../runtime/integrations/automations/runtime-automation-target'
 
 const runtimes = new WeakMap<OrcaRuntimeService, BotGroupRuntime>()
@@ -103,9 +112,24 @@ export function markBotGroupRoomUnread(runtime: OrcaRuntimeService, sessionId: s
  *  theirs; other sessions pass through. */
 export function botMailOwner(runtime: OrcaRuntimeService): StructuredMailOwner {
   return {
-    mailHeld: (sessionId) => pausedBotChatHoldsMail(runtime, sessionId),
+    mailHeld: (sessionId) =>
+      pausedBotChatHoldsMail(runtime, sessionId) ||
+      (isBotGroupMemberSession(sessionId) &&
+        runtimeBotGroups(runtime).holdsSerializedMail(sessionId)),
     beforeSend: (input) =>
       isBotGroupMemberSession(input.sessionId) && runtimeBotGroups(runtime).reserveMailTurn(input),
+    afterSend: (input, outcome) => {
+      if (
+        isBotGroupMemberSession(input.sessionId) &&
+        (outcome.kind === 'refused' ||
+          outcome.kind === 'unattached' ||
+          outcome.kind === 'obsolete' ||
+          (outcome.kind === 'sent' && outcome.state === 'rejected'))
+      ) {
+        const groups = runtimeBotGroups(runtime)
+        groups.turnSerializer.noteSessionSettled(groups, input.sessionId, input.operationId)
+      }
+    },
     narrowBatch: (sessionId, messages) =>
       isBotGroupMemberSession(sessionId)
         ? runtimeBotGroups(runtime).narrowMailBatch(sessionId, messages)
@@ -174,6 +198,7 @@ export class BotGroupRuntime {
   readonly store: BotGroupStore
   private readonly homeFolderIdSet = new Set<string>()
   private homeFolderIdSnapshot: readonly string[] = []
+  readonly turnSerializer = new BotGroupTurnSerializer()
   /** Serializes membership, send and stop per room. */
   readonly queues = new Map<string, Promise<void>>()
   /** Operations whose native admission is in flight. */
@@ -220,6 +245,19 @@ export class BotGroupRuntime {
 
   create = (input: z.infer<typeof BotGroupCreate>) => createBotGroup(this, input).then(this.named)
   update = (input: z.infer<typeof BotGroupUpdate>) => updateBotGroup(this, input).then(this.named)
+  listTemplates = () => listBotGroupSquadTemplates(this.store.db)
+  saveTemplate = (input: BotGroupSquadTemplateSaveInput) => {
+    this.runtime.bots.assertEnabled()
+    return saveBotGroupSquadTemplate(this.store.db, (work) => this.store.transaction(work), input)
+  }
+  deleteTemplate = (templateId: string) => {
+    this.runtime.bots.assertEnabled()
+    return deleteBotGroupSquadTemplate(this.store.db, templateId)
+  }
+  initProjectGit = (folderWorkspaceId: string): Promise<BotGroupInitProjectGitResult> => {
+    this.runtime.bots.assertEnabled()
+    return initBotGroupProjectGit(this.runtime, folderWorkspaceId)
+  }
   delete = (groupId: string) => deleteBotGroup(this, groupId)
   removeBot = (botId: string) => removeBotFromGroups(this, botId)
   send = (input: z.infer<typeof BotGroupSend>, options?: SendBotGroupMessageOptions) =>
@@ -244,6 +282,8 @@ export class BotGroupRuntime {
   }
   reserveMailTurn = (input: Parameters<StructuredMailboxPointerHost['send']>[0]) =>
     reserveGroupMailTurn(this, input)
+  holdsSerializedMail = (sessionId: string) =>
+    this.turnSerializer.holdsSerializedMail(this, sessionId)
   narrowMailBatch = <T extends Pick<MessageRow, 'id' | 'thread_id' | 'from_handle'>>(
     sessionId: string,
     messages: T[]

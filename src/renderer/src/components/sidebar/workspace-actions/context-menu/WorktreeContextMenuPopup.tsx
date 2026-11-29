@@ -32,6 +32,7 @@ import {
   shouldShowWorktreeContextMenuDeleteShortcut,
   useWorktreeContextMenuDeleteShortcut
 } from './use-worktree-context-menu-delete-shortcut'
+import { WorktreeNewGroupChatMenuItem } from '@/components/bots/hand-to-bot/WorktreeNewGroupChatMenuItem'
 
 export function WorktreeContextMenuPopup({
   model,
@@ -192,7 +193,16 @@ export function WorktreeContextMenuPopup({
             workspaceStatuses={workspaceStatuses}
           />
           {!isMultiContext && (
-            <WorktreeHandToBotMenuItem worktree={worktree} disabled={isDeleting} />
+            <>
+              <WorktreeHandToBotMenuItem worktree={worktree} disabled={isDeleting} />
+              <WorktreeNewGroupChatMenuItem
+                worktree={worktree}
+                repo={repo}
+                folderWorkspaceId={folderWorkspaceId}
+                disabled={isDeleting}
+                withLeadingSeparator={Boolean(folderWorkspaceId)}
+              />
+            </>
           )}
           {!isMultiContext && (
             <>

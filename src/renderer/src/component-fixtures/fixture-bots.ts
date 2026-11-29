@@ -1,5 +1,7 @@
 import { publishBots } from '@/lib/bot-catalog-snapshot'
+import { publishBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import type { Bot } from '../../../shared/bot-types'
+import type { BotGroup, BotGroupSquadTemplate } from '../../../shared/bots/bot-group'
 import { createCompatibleRuntimeStatusResponse } from '@/runtime/rpc/testing/runtime-compatibility-test-fixture'
 
 /** `bots.roster`'s answer when a fixture gives purposes (by bot id); absent, it stays unanswered. */
@@ -15,11 +17,14 @@ function rosterResult(bots: Bot[], purposes?: Record<string, string>): Record<st
 
 /** A fixture's view of the bot RPCs it stubs: more methods to answer, and each call as it arrives. */
 export type StubBotCalls = {
+  groups?: BotGroup[]
+  templates?: BotGroupSquadTemplate[]
+  handlers?: Record<string, (params: unknown) => unknown>
   results?: Record<string, unknown>
   record?: (call: { method: string; params?: unknown }) => void
 }
 
-// The bot reads a mounted bot list makes, answered without a runtime: these bots, no groups, nothing new.
+// The bot reads a mounted bot list makes, answered without a runtime: these bots, optional groups/templates.
 // `purposes`, by bot id, is what each bot is for, as its SOUL.md says.
 export function stubBots(
   bots: Bot[],
@@ -27,10 +32,13 @@ export function stubBots(
   calls: StubBotCalls = {}
 ): void {
   publishBots(bots)
+  const groups = calls.groups ?? []
+  publishBotGroups(groups, 'local')
   const results: Record<string, unknown> = {
     ...rosterResult(bots, purposes),
     'bots.list': { bots },
-    'bots.groups.list': { groups: [] },
+    'bots.groups.list': { groups },
+    'bots.groups.templates.list': { templates: calls.templates ?? [] },
     'bots.upNext.unseen': { unseen: {} },
     'bots.chatTree': { chats: [], workspaceChats: {} },
     ...calls.results
@@ -40,6 +48,20 @@ export function stubBots(
     ...(typeof runtime === 'object' ? runtime : {}),
     call: async ({ method, params }: { method: string; params?: unknown }) => {
       calls.record?.({ method, params })
+      if (calls.handlers && method in calls.handlers) {
+        try {
+          const result = await calls.handlers[method]!(params)
+          return { ok: true, result }
+        } catch (err) {
+          return {
+            ok: false,
+            error: {
+              code: 'runtime_error',
+              message: err instanceof Error ? err.message : String(err)
+            }
+          }
+        }
+      }
       return method in results
         ? { ok: true, result: results[method] }
         : { ok: false, error: { code: 'runtime_error', message: method } }
@@ -84,6 +106,7 @@ export function stubServerBots(
         'status.get': createCompatibleRuntimeStatusResponse(selector).result,
         'bots.list': { bots },
         'bots.groups.list': { groups: [] },
+        'bots.groups.templates.list': { templates: [] },
         'bots.upNext.unseen': { unseen: {} },
         'bots.chatTree': { chats: [], workspaceChats: {} }
       }

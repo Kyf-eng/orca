@@ -7,7 +7,6 @@ import {
   type BotGroupTurn
 } from '../../shared/bots/bot-group'
 import { botGroupAudience } from '../../shared/bots/bot-group-mentions'
-import { BOT_GROUP_THREAD_TITLE_MAX_LENGTH } from '../../shared/bots/bot-group-schema'
 import { stripSentImagePromptMarkers } from '../../shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
 import { sendAgentTurn } from '../runtime/orchestration/turn-delivery/send-agent-turn'
@@ -25,6 +24,7 @@ import type { BotGroupRuntime } from './bot-group-runtime'
 import { settleDeadGroupMailTurns } from './bot-group-dead-mail-turns'
 import { reserveGroupTurns } from './bot-group-turn-reservation'
 import { botGroupTurnBody } from './bot-group-turn-body'
+import { titleBotGroupThreadFromFirstPost } from './bot-group-thread-rename'
 import { deliverRemoteAsks } from './bot-group-remote'
 import { collectRemoteAnswers, presentPageAnswers } from './bot-group-remote-answers'
 import { remoteAsksFor } from './bot-group-remote-question'
@@ -119,7 +119,7 @@ export async function sendBotGroupMessage(
       { post: stored.sequence }
     )
     if (input.threadId) {
-      titleThread(groups, input.threadId, stored)
+      titleBotGroupThreadFromFirstPost(groups, input.threadId, stored)
     }
     remoteBodies = remote?.bodies ?? null
     return stored
@@ -131,23 +131,6 @@ export async function sendBotGroupMessage(
     void deliverTurn(groups, message, turn)
   }
   return message
-}
-
-/** A thread is named by its first post, cut to one line, unless its owner named it first. */
-function titleThread(groups: BotGroupRuntime, threadId: string, message: BotGroupMessage): void {
-  const group = groups.store.get(message.groupId)
-  if (group.threads?.find((thread) => thread.id === threadId)?.title) {
-    return
-  }
-  const title = botGroupMessageSummary(message).slice(0, BOT_GROUP_THREAD_TITLE_MAX_LENGTH)
-  const titled = {
-    ...group,
-    threads: group.threads?.map((thread) =>
-      thread.id === threadId ? { ...thread, title } : thread
-    )
-  }
-  groups.store.put(titled)
-  groups.named(titled)
 }
 
 export function assertGroupQueuedMessageAllowed(
@@ -234,44 +217,56 @@ export async function deliverTurn(
   }
   groups.deliveries.add(turn.operationId)
   try {
-    const host = await requireStructuredHost(groups.runtime)
-    if (await (await host.journalReads(turn.sessionId)).operationSent(turn.operationId)) {
-      return undefined
-    }
     const beforeRun = () => assertTurnActive(groups, message, turn, run)
-    beforeRun()
-    // A hand-off serves the person's post it continues, whose words and images it carries.
-    const original =
-      (message.mentioned && message.rootRequestId && groups.store.message(message.rootRequestId)) ||
-      message
-    const body = botGroupTurnBody({
+    return await groups.turnSerializer.runSerializedDelivery(
+      groups,
       message,
-      original,
-      botName: turn.botName,
-      roomName: groups.store.get(message.groupId).name,
-      context,
-      run
-    })
-    const outcome = await sendAgentTurn({
-      kind: 'structured-session',
-      host,
-      sessionId: turn.sessionId,
-      callerKey: `bot-group:${message.threadId ?? message.groupId}:${turn.botId}`,
-      turn: {
-        body,
-        operationId: turn.operationId,
-        expectedRuntimeFence: host.deps.store.requireWritableRecord(turn.sessionId).lease
-          .runtimeFence,
-        delivery: 'queue',
-        personsMessage: true,
-        beforeRun,
-        ...botRunAdmission(run, beforeRun, turn.sessionId, turn.operationId, body)
+      turn,
+      beforeRun,
+      async ({ prepareHost, onOutcome }) => {
+        const host = await requireStructuredHost(groups.runtime)
+        prepareHost(host)
+        if (await (await host.journalReads(turn.sessionId)).operationSent(turn.operationId)) {
+          return undefined
+        }
+        beforeRun()
+        const original =
+          (message.mentioned && message.rootRequestId
+            ? groups.store.message(message.rootRequestId)
+            : null) ?? message
+        const roomName = groups.store.get(message.groupId).name
+        const body = botGroupTurnBody({
+          message,
+          original,
+          botName: turn.botName,
+          roomName,
+          context,
+          run
+        })
+        const expectedRuntimeFence = host.deps.store.requireWritableRecord(turn.sessionId).lease
+          .runtimeFence
+        const outcome = await sendAgentTurn({
+          kind: 'structured-session',
+          host,
+          sessionId: turn.sessionId,
+          callerKey: `bot-group:${message.threadId ?? message.groupId}:${turn.botId}`,
+          turn: {
+            body,
+            operationId: turn.operationId,
+            expectedRuntimeFence,
+            delivery: 'queue',
+            personsMessage: true,
+            beforeRun,
+            ...botRunAdmission(run, beforeRun, turn.sessionId, turn.operationId, body)
+          }
+        })
+        if (outcome.kind === 'refused') {
+          throw new Error(outcome.refusal.message)
+        }
+        onOutcome(host, outcome)
+        return agentSessionSendBodyFingerprint(turn.sessionId, body)
       }
-    })
-    if (outcome.kind === 'refused') {
-      throw new Error(outcome.refusal.message)
-    }
-    return agentSessionSendBodyFingerprint(turn.sessionId, body)
+    )
   } catch (error) {
     recordTurnError(groups, message.id, turn.operationId, error)
     return undefined

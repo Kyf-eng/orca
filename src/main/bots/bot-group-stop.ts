@@ -45,6 +45,7 @@ export function stopBotGroup(
           }
         : { members })
     })
+    groups.turnSerializer.noteStopped(groups, groupId, botId, threadId)
     groups.changed(group.id)
     const host = await requireStructuredHost(groups.runtime)
     return Promise.all(

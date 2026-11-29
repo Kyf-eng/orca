@@ -1,10 +1,56 @@
-import { useCallback, type RefObject } from 'react'
+import { useCallback, useEffect, useState, type RefObject } from 'react'
 import type { LinkActionRequest } from '@/components/link-actions/link-action-request'
 import type { CommentMarkdownLinkClickHandler } from '@/components/comment-markdown/comment-markdown-element-renderers'
+import { runtimeEnvironmentSupportsCapability } from '@/runtime/rpc/compatibility/runtime-capability-proof'
+import { AGENT_SESSION_STATUS_FEED_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/view/agent-session-attention-capabilities'
 import { routeNativeChatHref } from '../../../../shared/native-chat/file-access/native-chat-href-routing'
+import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { NativeChatLinkContextResolver } from '../native-chat/pane/actions/native-chat-context-menu-target'
 import type { NativeChatFileLinkContext } from '../native-chat/links/actions/native-chat-file-link-context'
 import { selectBotGroupTurnFileContext } from './BotGroupTranscriptOwner'
+
+export function parseSerializedStringRows(serialized: string): (string | null)[][] {
+  if (!serialized) {
+    return []
+  }
+  const parsed: unknown = JSON.parse(serialized)
+  if (!Array.isArray(parsed)) {
+    return []
+  }
+  return parsed.flatMap((row) =>
+    Array.isArray(row) && row.every((cell) => typeof cell === 'string' || cell === null)
+      ? [row]
+      : []
+  )
+}
+
+export function useLegacyRemoteStatusFeedFallback(
+  target: RuntimeClientTarget | null,
+  hasMembers: boolean
+): boolean {
+  const [legacyEnvironmentId, setLegacyEnvironmentId] = useState<string | null>(null)
+  const remoteEnvironmentId = target?.kind === 'environment' ? target.environmentId : null
+  useEffect(() => {
+    if (!remoteEnvironmentId || !hasMembers) {
+      return
+    }
+    let cancelled = false
+    void runtimeEnvironmentSupportsCapability(
+      remoteEnvironmentId,
+      AGENT_SESSION_STATUS_FEED_RUNTIME_CAPABILITY
+    )
+      .then((supported) => {
+        if (!cancelled) {
+          setLegacyEnvironmentId(supported ? null : remoteEnvironmentId)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [remoteEnvironmentId, hasMembers])
+  return remoteEnvironmentId !== null && legacyEnvironmentId === remoteEnvironmentId
+}
 
 /** What a member turn needs to send its links through the room's one popover. */
 export type BotGroupRoomLinks = {

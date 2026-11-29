@@ -25,6 +25,7 @@ import {
 import type { LineageToggleHandler } from '../../workspace-card/identity/worktree-lineage-toggle-handler-cache'
 import { getFolderWorkspaceCardPrDisplay } from '../../workspace-card/review/folder-workspace-card-pr-display'
 import { FolderPathStatusIndicator } from './FolderPathStatusIndicator'
+import { ProjectBoundBotGroups } from './ProjectBoundBotGroups'
 import type { WorktreeItemRowContext } from './item-row'
 import type { FolderWorkspaceItemRow } from '../listing/renderable-rows'
 import type { LineageRowFrame } from '../listing/lineage-row-projection'
@@ -188,6 +189,13 @@ export function renderFolderWorkspaceOption(args: {
           <FolderPathStatusIndicator status={pathStatus} />
         </div>
       </div>
+      {!row.lineageCollapsed ? (
+        <ProjectBoundBotGroups
+          folderWorkspace={row.folderWorkspace}
+          indent={surfaceInset + 14}
+          className="pt-1"
+        />
+      ) : null}
     </div>
   )
 }
