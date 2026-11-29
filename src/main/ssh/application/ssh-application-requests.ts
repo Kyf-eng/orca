@@ -6,6 +6,7 @@ export const SSH_APPLICATION_REQUESTS = [
   'ssh:updateTarget',
   'ssh:removeTarget',
   'ssh:acquireRemoveTargetLease',
+  'ssh:renewRemoveTargetLease',
   'ssh:releaseRemoveTargetLease',
   'ssh:importConfig',
   'ssh:listConfigHosts',

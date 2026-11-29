@@ -37,7 +37,8 @@ import { removeRegisteredSshTarget } from './ssh-session-teardown'
 import {
   acquireSshTargetRemovalLease,
   commitSshTargetRemovalLease,
-  releaseSshTargetRemovalLease
+  releaseSshTargetRemovalLease,
+  renewSshTargetRemovalLease
 } from './ssh-target-removal-lease'
 import {
   requestDesktopBrowserBridgeReconcile,
@@ -241,6 +242,10 @@ export function registerSshTargetCrudHandlers(handle: RegisterSshRequest): void 
 
   handle('ssh:acquireRemoveTargetLease', (args: { id: string }) =>
     acquireRemoveSshTargetLease(args.id)
+  )
+
+  handle('ssh:renewRemoveTargetLease', (args: { leaseId: string }) =>
+    renewSshTargetRemovalLease(args.leaseId)
   )
 
   handle('ssh:releaseRemoveTargetLease', (args: { leaseId: string }) =>

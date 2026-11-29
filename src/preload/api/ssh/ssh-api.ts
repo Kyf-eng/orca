@@ -24,6 +24,8 @@ export type SshApi = {
   removeTarget: (args: { id: string; leaseId?: string }) => Promise<void>
   /** Rejects with main's refusal; else holds the host for removeTarget until released or expired. */
   acquireRemoveTargetLease: (args: { id: string }) => Promise<{ leaseId: string }>
+  /** Resolves false once the lease expired or was released, so cleanup must stop. */
+  renewRemoveTargetLease: (args: { leaseId: string }) => Promise<boolean>
   releaseRemoveTargetLease: (args: { leaseId: string }) => Promise<void>
   importConfig: (args?: { reAdopt?: boolean }) => Promise<SshConfigImportResult>
   listConfigHosts: (args?: SshConfigHostListArgs) => Promise<SshConfigHostListResult>

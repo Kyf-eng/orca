@@ -141,7 +141,8 @@ function HostRemoveDialogBody({
               targetId: target.targetId,
               clearWorkspaces:
                 deleteWorkspaces && sshResolution
-                  ? () => clearSshHostWorkspaces(sshResolution, confirmedDiscards)
+                  ? (isLeaseHeld) =>
+                      clearSshHostWorkspaces(sshResolution, confirmedDiscards, isLeaseHeld)
                   : null,
               api: window.api.ssh
             })

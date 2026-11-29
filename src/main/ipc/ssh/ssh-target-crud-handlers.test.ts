@@ -147,6 +147,8 @@ describe('leasing an SSH host removal before workspace cleanup', () => {
     handlers.get('ssh:removeTarget')!({ id: 'ssh-1', leaseId })
   const release = (leaseId: string): unknown =>
     handlers.get('ssh:releaseRemoveTargetLease')!({ leaseId })
+  const renew = (leaseId: string): boolean =>
+    handlers.get('ssh:renewRemoveTargetLease')!({ leaseId })
   const seedDirectTarget = (): void => {
     mocks.targets.set('ssh-1', { id: 'ssh-1', label: 'box', host: 'box', port: 22, username: '' })
   }
@@ -191,6 +193,34 @@ describe('leasing an SSH host removal before workspace cleanup', () => {
     release(leaseId)
     await runTargetLifecycle('ssh-1', async () => undefined)
     expect(mocks.targets.has('ssh-1')).toBe(true)
+  })
+
+  it('keeps a renewed lease past its expiry until the delete', async () => {
+    vi.useFakeTimers()
+    seedDirectTarget()
+    const { leaseId } = await acquire()
+    for (let elapsed = 0; elapsed < SSH_TARGET_REMOVAL_LEASE_MS * 4;) {
+      await vi.advanceTimersByTimeAsync(SSH_TARGET_REMOVAL_LEASE_MS / 2)
+      elapsed += SSH_TARGET_REMOVAL_LEASE_MS / 2
+      expect(renew(leaseId)).toBe(true)
+    }
+    // Had the lease lapsed, this claim would make the rechecked fallback refuse the delete.
+    seedClaimedTarget('new-env')
+
+    await commit(leaseId)
+    expect(mocks.targets.has('ssh-1')).toBe(false)
+    expect(renew(leaseId)).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('reports an expired lease as lost on renewal', async () => {
+    vi.useFakeTimers()
+    seedDirectTarget()
+    const { leaseId } = await acquire()
+    await vi.advanceTimersByTimeAsync(SSH_TARGET_REMOVAL_LEASE_MS)
+
+    expect(renew(leaseId)).toBe(false)
+    vi.useRealTimers()
   })
 
   it('rechecks the host when its lease expired before the delete', async () => {

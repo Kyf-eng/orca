@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
-// Long enough for a host's workspace cleanup; an abandoned lease must not hold the host's lifecycle forever.
-export const SSH_TARGET_REMOVAL_LEASE_MS = 120_000
+// Cleanup has no time bound, so the renderer renews well within this; it only expires an abandoned lease.
+export const SSH_TARGET_REMOVAL_LEASE_MS = 30_000
 
 type RemovalLease = {
   targetId: string
   /** First decision wins; false when the lease already expired or was released. */
   decide: (commit: boolean) => boolean
+  /** Restarts the expiry countdown; false once decided. */
+  renew: () => boolean
   removal: Promise<void>
 }
 
@@ -41,8 +43,16 @@ export async function acquireSshTargetRemovalLease(args: {
   const granted = new Promise<void>((resolve) => (resolveGranted = resolve))
   const removal = args.remove(async () => {
     await args.check()
-    const timer = setTimeout(() => decide(false), SSH_TARGET_REMOVAL_LEASE_MS)
-    leases.set(leaseId, { targetId: args.targetId, decide, removal })
+    let timer = setTimeout(() => decide(false), SSH_TARGET_REMOVAL_LEASE_MS)
+    const renew = (): boolean => {
+      if (decided) {
+        return false
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => decide(false), SSH_TARGET_REMOVAL_LEASE_MS)
+      return true
+    }
+    leases.set(leaseId, { targetId: args.targetId, decide, renew, removal })
     resolveGranted()
     const commit = await decision
     clearTimeout(timer)
@@ -68,6 +78,11 @@ export async function commitSshTargetRemovalLease(
   }
   await lease.removal
   return true
+}
+
+/** Extends a live lease; false once it expired, was released, or was committed. */
+export function renewSshTargetRemovalLease(leaseId: string): boolean {
+  return leases.get(leaseId)?.renew() ?? false
 }
 
 /** Ends the lease and keeps the host; a no-op once committed or expired. */
