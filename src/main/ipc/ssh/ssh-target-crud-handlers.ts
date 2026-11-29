@@ -204,6 +204,10 @@ async function removeSshTarget(id: string): Promise<void> {
  * can refuse before irreversible workspace cleanup. `removeSshTarget` still rechecks at delete.
  */
 async function checkSshTargetRemoval(id: string): Promise<void> {
+  // Removing a missing host is a no-op, but its workspaces must not be forgotten on its behalf.
+  if (!getSshTargetRegistryStore()!.getTarget(id)) {
+    throw new Error('This host was already removed.')
+  }
   assertRemovalNotRefusedNow(id)
   await assertNotManagedServerHost(id)
 }

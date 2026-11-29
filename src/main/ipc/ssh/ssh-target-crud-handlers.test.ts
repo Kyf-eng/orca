@@ -172,6 +172,12 @@ describe('checking an SSH host removal before workspace cleanup', () => {
     await deploy
   })
 
+  it('refuses a host main no longer knows, so a stale dialog forgets nothing', async () => {
+    await expect(check()).rejects.toThrow(/already removed/)
+    // Removal itself stays a no-op for a missing host, as before.
+    await expect(remove()).resolves.toBeUndefined()
+  })
+
   it('clears a direct host without removing it', async () => {
     seedDirectTarget()
 
