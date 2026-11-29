@@ -222,9 +222,12 @@ describe('leasing an SSH host removal before workspace cleanup', () => {
     const { leaseId } = await acquire()
     const deploy = queueManagedClaim()
 
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     for (const listener of ownerGoneListeners) {
       listener()
     }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('went away mid-cleanup'))
+    warn.mockRestore()
     await expect(deploy.claimed).resolves.toBe(true)
     await expect(commit(leaseId)).rejects.toThrow(/interrupted/)
     expect(mocks.targets.has('ssh-1')).toBe(true)

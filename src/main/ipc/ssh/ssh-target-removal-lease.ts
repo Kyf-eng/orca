@@ -49,7 +49,16 @@ export async function acquireSshTargetRemovalLease(args: {
   const granted = new Promise<void>((resolve) => (resolveGranted = resolve))
   // Watched from the start: a renderer that crashed or reloaded can neither commit nor release,
   // and one that went away while queued must not be granted the host.
-  const stopWatchingOwner = args.owner.onGone(() => decide(false))
+  const stopWatchingOwner = args.owner.onGone(() => {
+    const wasGranted = leases.has(leaseId)
+    if (decide(false) && wasGranted) {
+      // Known gap: a cleanup write main already accepted can still land after this release.
+      // Logged to size that follow-up; nothing here can tell whether one was in flight.
+      console.warn(
+        `[ssh] Host removal lease for ${args.targetId} released because its window went away mid-cleanup.`
+      )
+    }
+  })
   const removal = args.remove(async () => {
     if (!decided) {
       await args.check()
