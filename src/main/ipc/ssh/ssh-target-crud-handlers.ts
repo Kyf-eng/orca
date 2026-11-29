@@ -221,7 +221,13 @@ async function acquireRemoveSshTargetLease(
     targetId: id,
     owner,
     remove: (prepare) => removeRegisteredSshTarget(id, prepare),
-    check: () => assertNotManagedServerHost(id)
+    check: async () => {
+      // A removal queued ahead may already have deleted the host.
+      if (!getSshTargetRegistryStore()?.getTarget(id)) {
+        throw new Error('This host was already removed.')
+      }
+      await assertNotManagedServerHost(id)
+    }
   })
   return { leaseId }
 }

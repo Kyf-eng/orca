@@ -5,7 +5,11 @@ export type SshHostRemovalApi = Pick<
   'removeTarget' | 'acquireRemoveTargetLease' | 'releaseRemoveTargetLease'
 >
 
-export type SshHostRemovalResult = { removed: true } | { removed: false; failedIds: string[] }
+export type SshHostRemovalResult =
+  | { removed: true }
+  | { removed: false; failedIds: string[] }
+  /** The caller went away before cleanup started; nothing was touched. */
+  | { removed: false; cancelled: true }
 
 /**
  * Removes an SSH host, optionally forgetting its workspaces first. Forgetting is irreversible, so
@@ -15,27 +19,34 @@ export type SshHostRemovalResult = { removed: true } | { removed: false; failedI
 export async function removeSshHostAndWorkspaces(args: {
   targetId: string
   clearWorkspaces: (() => Promise<ClearSshHostWorkspacesResult>) | null
+  /** Checked once the lease is granted; true drops the lease before any workspace is touched. */
+  isCancelled: () => boolean
   api: SshHostRemovalApi
 }): Promise<SshHostRemovalResult> {
-  const { targetId, clearWorkspaces, api } = args
+  const { targetId, clearWorkspaces, isCancelled, api } = args
   if (!clearWorkspaces) {
     await api.removeTarget({ id: targetId })
     return { removed: true }
   }
   const { leaseId } = await api.acquireRemoveTargetLease({ id: targetId })
-  let committed = false
+  let removed = false
   try {
+    if (isCancelled()) {
+      return { removed: false, cancelled: true }
+    }
+    // Once started, cleanup runs to its end under the lease: stopping midway would strand the host.
     const { failedIds } = await clearWorkspaces()
     // Keep the host if workspace cleanup fails so stranded rows remain reachable for retry.
     if (failedIds.length > 0) {
       return { removed: false, failedIds }
     }
-    committed = true
     await api.removeTarget({ id: targetId, leaseId })
+    removed = true
     return { removed: true }
   } finally {
-    if (!committed) {
-      // Main also frees the host when this window goes away, so a failed release is not leaked.
+    if (!removed) {
+      // Also covers a commit that failed before main decided; main ignores a lease already decided,
+      // and frees the host itself when this window goes away.
       void api.releaseRemoveTargetLease({ leaseId }).catch(() => undefined)
     }
   }

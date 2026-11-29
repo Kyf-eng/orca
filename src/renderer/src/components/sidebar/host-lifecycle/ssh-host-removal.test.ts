@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
+
 import { removeSshHostAndWorkspaces, type SshHostRemovalApi } from './ssh-host-removal'
 
 const MANAGED_HOST_REFUSAL = new Error('Orca runs on this host.')
+const never = (): boolean => false
 
 function fakeApi(overrides: Partial<SshHostRemovalApi> = {}): SshHostRemovalApi {
   return {
@@ -22,7 +24,7 @@ describe('removeSshHostAndWorkspaces', () => {
     const clearWorkspaces = vi.fn(async () => ({ failedIds: [] }))
 
     await expect(
-      removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces, api })
+      removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces, isCancelled: never, api })
     ).rejects.toBe(MANAGED_HOST_REFUSAL)
     expect(clearWorkspaces).not.toHaveBeenCalled()
     expect(api.removeTarget).not.toHaveBeenCalled()
@@ -45,7 +47,7 @@ describe('removeSshHostAndWorkspaces', () => {
     })
 
     await expect(
-      removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces, api })
+      removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces, isCancelled: never, api })
     ).resolves.toEqual({ removed: true })
     expect(order).toEqual(['lease', 'clear', 'remove'])
     expect(api.removeTarget).toHaveBeenCalledWith({ id: 'ssh-1', leaseId: 'lease-1' })
@@ -58,6 +60,7 @@ describe('removeSshHostAndWorkspaces', () => {
     await expect(
       removeSshHostAndWorkspaces({
         targetId: 'ssh-1',
+        isCancelled: never,
         clearWorkspaces: async () => ({ failedIds: ['wt-1'] }),
         api
       })
@@ -73,6 +76,7 @@ describe('removeSshHostAndWorkspaces', () => {
     await expect(
       removeSshHostAndWorkspaces({
         targetId: 'ssh-1',
+        isCancelled: never,
         clearWorkspaces: async () => {
           throw failure
         },
@@ -85,8 +89,49 @@ describe('removeSshHostAndWorkspaces', () => {
   it('removes a host without a lease when its workspaces stay', async () => {
     const api = fakeApi()
 
-    await removeSshHostAndWorkspaces({ targetId: 'ssh-1', clearWorkspaces: null, api })
+    await removeSshHostAndWorkspaces({
+      targetId: 'ssh-1',
+      clearWorkspaces: null,
+      isCancelled: never,
+      api
+    })
     expect(api.acquireRemoveTargetLease).not.toHaveBeenCalled()
     expect(api.removeTarget).toHaveBeenCalledWith({ id: 'ssh-1' })
+  })
+
+  it('drops a lease granted after the dialog went away, touching no workspace', async () => {
+    const api = fakeApi()
+    const clearWorkspaces = vi.fn(async () => ({ failedIds: [] }))
+
+    await expect(
+      removeSshHostAndWorkspaces({
+        targetId: 'ssh-1',
+        clearWorkspaces,
+        isCancelled: () => true,
+        api
+      })
+    ).resolves.toEqual({ removed: false, cancelled: true })
+    expect(clearWorkspaces).not.toHaveBeenCalled()
+    expect(api.removeTarget).not.toHaveBeenCalled()
+    expect(api.releaseRemoveTargetLease).toHaveBeenCalledWith({ leaseId: 'lease-1' })
+  })
+
+  it('releases the lease when the commit fails before main decides', async () => {
+    const dropped = new Error('IPC channel closed')
+    const api = fakeApi({
+      removeTarget: vi.fn(async () => {
+        throw dropped
+      })
+    })
+
+    await expect(
+      removeSshHostAndWorkspaces({
+        targetId: 'ssh-1',
+        isCancelled: never,
+        clearWorkspaces: async () => ({ failedIds: [] }),
+        api
+      })
+    ).rejects.toBe(dropped)
+    expect(api.releaseRemoveTargetLease).toHaveBeenCalledWith({ leaseId: 'lease-1' })
   })
 })

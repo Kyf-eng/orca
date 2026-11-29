@@ -42,7 +42,7 @@ vi.mock('../../../shared/app-lifecycle/app-environment', () => ({
 
 import { getRegisteredSshTargetMutations } from '../../ssh/targets/ssh-target-registry'
 import { registerSshTargetCrudHandlers } from './ssh-target-crud-handlers'
-import { runTargetLifecycle } from './ssh-target-lifecycle-queue'
+import { awaitTargetLifecycle, runTargetLifecycle } from './ssh-target-lifecycle-queue'
 import { isManagedOrcadSshTarget } from '../../ssh/targets/ssh-target-runtime-ownership'
 import type { SshRequestCaller } from '../../ssh/application/ssh-application-requests'
 
@@ -237,5 +237,52 @@ describe('leasing an SSH host removal before workspace cleanup', () => {
 
     await expect(commit(leaseId)).rejects.toThrow(/interrupted/)
     expect(mocks.targets.has('ssh-1')).toBe(true)
+  })
+
+  it('admits one removal attempt per host at a time', async () => {
+    seedDirectTarget()
+    const { leaseId } = await acquire()
+
+    await expect(acquire()).rejects.toThrow(/already being removed/)
+    await commit(leaseId)
+    // The next attempt is admitted, and finds the host gone.
+    await expect(acquire()).rejects.toThrow(/already removed/)
+  })
+
+  it('grants no lease to a window that went away while its acquire was queued', async () => {
+    seedDirectTarget()
+    let finishDeploy!: () => void
+    const deploy = runTargetLifecycle('ssh-1', async () => {
+      await new Promise<void>((resolve) => (finishDeploy = resolve))
+    })
+    const queued = acquire()
+    await Promise.resolve()
+
+    for (const listener of ownerGoneListeners) {
+      listener()
+    }
+    finishDeploy()
+    await deploy
+    await expect(queued).rejects.toThrow()
+    // The host's lifecycle is free again and the next attempt is admitted.
+    await runTargetLifecycle('ssh-1', async () => undefined)
+    const { leaseId } = await acquire()
+    release(leaseId)
+    expect(mocks.targets.has('ssh-1')).toBe(true)
+  })
+
+  it('lets a connect waiting behind the lease resume once the host is deleted', async () => {
+    seedDirectTarget()
+    const { leaseId } = await acquire()
+    let connectResumed = false
+    const connect = awaitTargetLifecycle('ssh-1').then(() => {
+      connectResumed = true
+    })
+    await Promise.resolve()
+    expect(connectResumed).toBe(false)
+
+    await commit(leaseId)
+    await connect
+    expect(connectResumed).toBe(true)
   })
 })

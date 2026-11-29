@@ -47,7 +47,15 @@ export type HostRemoveDialogProps = {
 export function HostRemoveDialog(props: HostRemoveDialogProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        // A running removal finishes before the dialog can close (Escape, backdrop or close).
+        if (open || !busy) {
+          props.onOpenChange(open)
+        }
+      }}
+    >
       <DialogContent surface="security" className="sm:max-w-md">
         <HostRemoveDialogBody {...props} busy={busy} setBusy={setBusy} />
       </DialogContent>
@@ -143,8 +151,13 @@ function HostRemoveDialogBody({
                 deleteWorkspaces && sshResolution
                   ? () => clearSshHostWorkspaces(sshResolution, confirmedDiscards)
                   : null,
+              // Settings closing under the dialog must not start a cleanup nobody can see.
+              isCancelled: () => !mountedRef.current,
               api: window.api.ssh
             })
+            if ('cancelled' in result) {
+              return
+            }
             if (!result.removed) {
               toast.error(
                 t(

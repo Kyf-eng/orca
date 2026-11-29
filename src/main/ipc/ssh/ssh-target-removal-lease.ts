@@ -9,6 +9,8 @@ type RemovalLease = {
 }
 
 const leases = new Map<string, RemovalLease>()
+/** Targets with a pending or granted lease; one removal attempt per host at a time. */
+const leasedTargets = new Set<string>()
 
 class RemovalLeaseReleased extends Error {}
 
@@ -27,6 +29,10 @@ export async function acquireSshTargetRemovalLease(args: {
   remove: (prepare: () => Promise<void>) => Promise<void>
   check: () => Promise<void>
 }): Promise<string> {
+  if (leasedTargets.has(args.targetId)) {
+    throw new Error('This host is already being removed.')
+  }
+  leasedTargets.add(args.targetId)
   const leaseId = randomUUID()
   let resolveDecision!: (commit: boolean) => void
   const decision = new Promise<boolean>((resolve) => (resolveDecision = resolve))
@@ -41,22 +47,36 @@ export async function acquireSshTargetRemovalLease(args: {
   }
   let resolveGranted!: () => void
   const granted = new Promise<void>((resolve) => (resolveGranted = resolve))
+  // Watched from the start: a renderer that crashed or reloaded can neither commit nor release,
+  // and one that went away while queued must not be granted the host.
+  const stopWatchingOwner = args.owner.onGone(() => decide(false))
   const removal = args.remove(async () => {
-    await args.check()
-    // A renderer that crashed or reloaded can neither commit nor release.
-    const stopWatchingOwner = args.owner.onGone(() => decide(false))
+    if (!decided) {
+      await args.check()
+    }
+    if (decided) {
+      throw new RemovalLeaseReleased()
+    }
     leases.set(leaseId, { targetId: args.targetId, decide, removal })
     resolveGranted()
     const commit = await decision
-    stopWatchingOwner()
     leases.delete(leaseId)
     if (!commit) {
       throw new RemovalLeaseReleased()
     }
   })
+  const settled = removal.finally(() => {
+    stopWatchingOwner()
+    leasedTargets.delete(args.targetId)
+  })
   // Released leases end in a rejection nobody else awaits.
-  removal.catch(() => undefined)
+  settled.catch(() => undefined)
   await Promise.race([granted, removal])
+  if (!leases.has(leaseId)) {
+    // The removal settled without ever running its checks, so nothing was granted.
+    decide(false)
+    throw new Error('This host could not be removed. Try again.')
+  }
   return leaseId
 }
 
