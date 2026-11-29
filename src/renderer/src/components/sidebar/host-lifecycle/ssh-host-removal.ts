@@ -2,7 +2,11 @@ import type { ClearSshHostWorkspacesResult } from './ssh-host-remove-workspaces'
 
 export type SshHostRemovalApi = Pick<typeof window.api.ssh, 'removeTarget' | 'checkRemoveTarget'>
 
-export type SshHostRemovalResult = { removed: true } | { removed: false; failedIds: string[] }
+export type SshHostRemovalResult =
+  | { removed: true }
+  | { removed: false; failedIds: string[] }
+  /** The caller gave up while main was checking; nothing was touched. */
+  | { removed: false; cancelled: true }
 
 /**
  * Removes an SSH host, optionally forgetting its workspaces first. Forgetting is irreversible, so
@@ -12,11 +16,16 @@ export type SshHostRemovalResult = { removed: true } | { removed: false; failedI
 export async function removeSshHostAndWorkspaces(args: {
   targetId: string
   clearWorkspaces: (() => Promise<ClearSshHostWorkspacesResult>) | null
+  /** Read once main's check returns; true stops before any workspace is forgotten. */
+  isCancelled: () => boolean
   api: SshHostRemovalApi
 }): Promise<SshHostRemovalResult> {
-  const { targetId, clearWorkspaces, api } = args
+  const { targetId, clearWorkspaces, isCancelled, api } = args
   if (clearWorkspaces) {
     await api.checkRemoveTarget({ id: targetId })
+    if (isCancelled()) {
+      return { removed: false, cancelled: true }
+    }
     const { failedIds } = await clearWorkspaces()
     // Keep the host if workspace cleanup fails so stranded rows remain reachable for retry.
     if (failedIds.length > 0) {

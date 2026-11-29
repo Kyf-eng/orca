@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/class-names'
@@ -46,10 +46,25 @@ export type HostRemoveDialogProps = {
 
 export function HostRemoveDialog(props: HostRemoveDialogProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
+  // Bumped by every close (Escape, backdrop, Cancel), so a removal waiting on main's check is
+  // dropped synchronously, without waiting on React state.
+  const attemptRef = useRef(0)
+  const onOpenChange = (open: boolean): void => {
+    if (!open) {
+      attemptRef.current += 1
+    }
+    props.onOpenChange(open)
+  }
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog open={props.open} onOpenChange={onOpenChange}>
       <DialogContent surface="security" className="sm:max-w-md">
-        <HostRemoveDialogBody {...props} busy={busy} setBusy={setBusy} />
+        <HostRemoveDialogBody
+          {...props}
+          onOpenChange={onOpenChange}
+          busy={busy}
+          setBusy={setBusy}
+          attemptRef={attemptRef}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -63,10 +78,12 @@ function HostRemoveDialogBody({
   label,
   target,
   busy,
-  setBusy
+  setBusy,
+  attemptRef
 }: HostRemoveDialogProps & {
   busy: boolean
   setBusy: (busy: boolean) => void
+  attemptRef: React.MutableRefObject<number>
 }): React.JSX.Element {
   const t = useTranslate()
   // Keep workspaces by default; destructive remote removal requires explicit Advanced opt-in.
@@ -127,6 +144,10 @@ function HostRemoveDialogBody({
       return
     }
     setBusy(true)
+    attemptRef.current += 1
+    const attempt = attemptRef.current
+    // Closed, reopened or unmounted (Settings) since this attempt started: its outcome is stale.
+    const isStale = (): boolean => attemptRef.current !== attempt || !mountedRef.current
     await runWithFinally(
       async () => {
         try {
@@ -143,8 +164,12 @@ function HostRemoveDialogBody({
                 deleteWorkspaces && sshResolution
                   ? () => clearSshHostWorkspaces(sshResolution, confirmedDiscards)
                   : null,
+              isCancelled: isStale,
               api: window.api.ssh
             })
+            if ('cancelled' in result) {
+              return
+            }
             if (!result.removed) {
               toast.error(
                 t(
