@@ -24,6 +24,7 @@ import type { BotGroupRuntime } from './bot-group-runtime'
 import { settleDeadGroupMailTurns } from './bot-group-dead-mail-turns'
 import { reserveGroupTurns } from './bot-group-turn-reservation'
 import { botGroupTurnBody } from './bot-group-turn-body'
+import { resolveFirstTurnHandoffMarkdown } from './bot-group-member-runtime'
 import { titleBotGroupThreadFromFirstPost } from './bot-group-thread-rename'
 import { deliverRemoteAsks } from './bot-group-remote'
 import { collectRemoteAnswers, presentPageAnswers } from './bot-group-remote-answers'
@@ -234,13 +235,13 @@ export async function deliverTurn(
           (message.mentioned && message.rootRequestId
             ? groups.store.message(message.rootRequestId)
             : null) ?? message
-        const roomName = groups.store.get(message.groupId).name
         const body = botGroupTurnBody({
           message,
           original,
           botName: turn.botName,
-          roomName,
+          roomName: groups.store.get(message.groupId).name,
           context,
+          handoffMarkdown: await resolveFirstTurnHandoffMarkdown(groups, message, turn),
           run
         })
         const expectedRuntimeFence = host.deps.store.requireWritableRecord(turn.sessionId).lease

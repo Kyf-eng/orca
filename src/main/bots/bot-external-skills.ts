@@ -133,7 +133,7 @@ export async function syncBotSessionSkills(
 }
 
 export async function resolveListedBotSkillsSection(input: {
-  bot: Bot | undefined
+  bot: Pick<Bot, 'id' | 'name' | 'folderWorkspaceId'> | undefined
   botId: string
   projects: readonly string[]
   repos: readonly Repo[]

@@ -9,11 +9,7 @@ import { BotChangeNotices } from '../bots/bot-change-notices'
 import { deleteAutomationsOfBot } from '../bots/bot-automations-removal'
 import { syncBotAutomationAgents } from '../bots/bot-automation-agent-sync'
 import { BotController } from '../bots/bot-controller'
-import {
-  BotLookAroundStore,
-  lookAroundFileIo,
-  lookAroundStoreFile
-} from '../bots/bot-look-around-store'
+import * as botLook from '../bots/bot-look-around-store'
 import { botsRootFolder, managedLocalBotHomeFilesystem } from '../bots/bot-home'
 import { journaledItemsNotice } from '../bots/bot-memory-journal-runtime'
 import type { BotSharePicksStore } from '../bots/sharing/bot-share-picks-store'
@@ -27,6 +23,7 @@ import { BotsDbWorkerClient } from '../bots/db-worker/bots-db-worker-client'
 import { profileAccountUserId } from '../orca-profiles/profile-account-user-id'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { OrcaRuntimeWithLinearCommands } from './integrations/linear/linear-commands'
+import { createRuntimeBotGroupMetaAccessor } from '../bots/bot-group-meta-ops'
 import { watchBotSettingsChangeSources } from '../bots/bot-settings-change-sources'
 import type { BotChangeScope } from '../../shared/bots/bot-change-scope'
 import type { BotChatTreeIndex } from '../bots/bot-chat-tree-index'
@@ -102,15 +99,16 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
         ? profileAccountUserId(this.servedOrcaProfileId, getProfileUserDataPath())
         : null,
     forgetBot: (botId) => {
-      void this.botSharePicks().then(
-        (picks) => picks.forget(botId),
-        () => undefined
-      )
       this.lookAround.forget(botId)
       this.unsettledBotSessions.forget(botId)
-      void this.botWork.forgetBot(botId)
       this.bots.memory.removed(botId)
-      void this.bots.slackIcons.forget(botId).catch(() => undefined)
+      void Promise.allSettled([
+        this.botSharePicks().then((p) => p.forget(botId)),
+        this.botWork.forgetBot(botId),
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService.
+        botTabs.retireDeletedBotSessions(this as unknown as OrcaRuntimeService, botId),
+        this.bots.slackIcons.forget(botId)
+      ])
     }
   })
 
@@ -137,10 +135,7 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
   }
 
   /** The scheduler's per-automation lane once bot automations bind to it; until then nothing runs there. */
-  inAutomationLane: <T>(automationId: string, operation: () => Promise<T>) => Promise<T> = (
-    _automationId,
-    operation
-  ) => operation()
+  inAutomationLane = <T>(_id: string, op: () => Promise<T>): Promise<T> => op()
 
   private botSessionHooks: BotSessionHooks = UNSET_BOT_SESSION_HOOKS
 
@@ -158,8 +153,8 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
   }
 
   /** Each bot's looks and Up next, on this host. */
-  readonly lookAround = new BotLookAroundStore(
-    lookAroundFileIo(() => lookAroundStoreFile(getProfileUserDataPath())),
+  readonly lookAround = new botLook.BotLookAroundStore(
+    botLook.lookAroundFileIo(() => botLook.lookAroundStoreFile(getProfileUserDataPath())),
     () => {
       // A look or tidy-up marks its run's chat as no chat of the bot's.
       this.botChatTreeIndex?.lookAroundChanged()
@@ -194,6 +189,9 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
 
   /** Which worker each bot conversation's code work went to. */
   readonly botWork = runtimeBotWork(this.botWorkRuntime, this.botsDb)
+
+  /** Squad templates and session-rotation handoff cards, persisted off-main in the bots DB worker. */
+  readonly botGroupMeta = createRuntimeBotGroupMetaAccessor(this.botsDb)
 
   private readonly botJournal = journaledItemsNotice(this, (scope) =>
     this.botChangeNotices.changed(scope)
@@ -279,10 +277,10 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
     if (change !== 'deleted') {
       this.botItems.dispatchChanged(dispatchId)
     }
-    if (this.botChatTreeIndex) {
-      this.botChatTreeIndex.dispatchLinkChanged(dispatchId, change)
-    } else {
+    if (!this.botChatTreeIndex) {
       this.botChangeNotices.changed({ kinds: ['workers'] })
+      return
     }
+    this.botChatTreeIndex.dispatchLinkChanged(dispatchId, change)
   }
 }

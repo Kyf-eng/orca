@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react'
+import { useCallback, useEffect, useReducer } from 'react'
 import { onBotsChanged } from '@/lib/bots-changed-window-event'
 import type { BotRef } from '@/lib/bot-hosts'
 import { callBotGroupRpc } from '@/lib/bot-group-rpc'
@@ -32,6 +32,17 @@ export function useBotGroupTranscript(
   const [data, apply] = useReducer(reduceBotGroupTranscript, null)
   const groupId = group?.id
   const hostId = group?.hostId
+  const refresh = useCallback(() => {
+    if (!groupId || !hostId) {
+      return
+    }
+    void readPage({ hostId, id: groupId }, threadId)
+      .then((page) => {
+        apply({ kind: 'recent', page })
+        setError(null)
+      })
+      .catch((error: unknown) => setError(String(error)))
+  }, [groupId, hostId, setError, threadId])
   useEffect(() => {
     if (!groupId || !hostId || !isVisible) {
       return
@@ -72,5 +83,5 @@ export function useBotGroupTranscript(
         .catch((error: unknown) => setError(String(error)))
     }
   }
-  return { data, apply, loadEarlier }
+  return { data, apply, loadEarlier, refresh }
 }

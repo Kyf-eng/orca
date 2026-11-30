@@ -16,6 +16,32 @@ type TemplatesState = {
 
 const EMPTY_TEMPLATES: readonly BotGroupSquadTemplate[] = []
 
+async function persistDefaultSquadTemplate(
+  hostId: ExecutionHostId,
+  existingDefaultId: string | undefined,
+  input: {
+    name: string
+    botIds: readonly string[]
+    memberRoles: Readonly<Record<string, BotGroupRoleKind>>
+    replyMode: BotGroupReplyMode
+  }
+): Promise<{ template: BotGroupSquadTemplate; templates: BotGroupSquadTemplate[] }> {
+  const payload: BotGroupSquadTemplateSaveInput = {
+    ...(existingDefaultId ? { id: existingDefaultId } : {}),
+    name: input.name,
+    members: input.botIds.map((botId) => ({
+      botId,
+      ...(input.memberRoles[botId] ? { roleKind: input.memberRoles[botId] } : {})
+    })),
+    replyMode: input.replyMode,
+    isDefault: true
+  }
+  return callBotRpc<{
+    template: BotGroupSquadTemplate
+    templates: BotGroupSquadTemplate[]
+  }>({ hostId }, 'bots.groups.templates.save', payload)
+}
+
 export function useBotGroupSquadTemplates(hostId: ExecutionHostId) {
   const [state, setState] = useState<TemplatesState>({
     hostId,
@@ -54,34 +80,22 @@ export function useBotGroupSquadTemplates(hostId: ExecutionHostId) {
   const defaultTemplate = templates.find((template) => template.isDefault) ?? null
 
   const saveDefaultTemplate = useCallback(
-    async (input: {
+    (input: {
       name: string
       botIds: readonly string[]
       memberRoles: Readonly<Record<string, BotGroupRoleKind>>
       replyMode: BotGroupReplyMode
     }): Promise<BotGroupSquadTemplate> => {
       setSavingTemplate(true)
-      try {
-        const existingDefault = templates.find((template) => template.isDefault)
-        const payload: BotGroupSquadTemplateSaveInput = {
-          ...(existingDefault ? { id: existingDefault.id } : {}),
-          name: input.name,
-          members: input.botIds.map((botId) => ({
-            botId,
-            ...(input.memberRoles[botId] ? { roleKind: input.memberRoles[botId] } : {})
-          })),
-          replyMode: input.replyMode,
-          isDefault: true
-        }
-        const result = await callBotRpc<{
-          template: BotGroupSquadTemplate
-          templates: BotGroupSquadTemplate[]
-        }>({ hostId }, 'bots.groups.templates.save', payload)
-        setState({ hostId, loaded: true, templates: result.templates })
-        return result.template
-      } finally {
-        setSavingTemplate(false)
-      }
+      const existingDefault = templates.find((template) => template.isDefault)
+      return persistDefaultSquadTemplate(hostId, existingDefault?.id, input)
+        .then((result) => {
+          setState({ hostId, loaded: true, templates: result.templates })
+          return result.template
+        })
+        .finally(() => {
+          setSavingTemplate(false)
+        })
     },
     [hostId, templates]
   )

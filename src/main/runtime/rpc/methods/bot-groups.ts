@@ -1,7 +1,11 @@
 import {
+  BotGroupCapacityQuery,
   BotGroupCreate,
   BotGroupInitProjectGit,
+  BotGroupListHandoffCards,
+  BotGroupPrepareRotation,
   BotGroupRead,
+  BotGroupRotateSession,
   BotGroupSend,
   BotGroupSquadTemplateDelete,
   BotGroupSquadTemplateSave,
@@ -164,15 +168,15 @@ export const BOT_GROUP_METHODS = [
     name: 'bots.groups.templates.list',
     permission: 'workspace',
     params: null,
-    handler: (_params, { runtime }) => ({
-      templates: runtime.bots.enabled() ? runtimeBotGroups(runtime).listTemplates() : []
+    handler: async (_params, { runtime }) => ({
+      templates: runtime.bots.enabled() ? await runtimeBotGroups(runtime).listTemplates() : []
     })
   }),
   defineMethod({
     name: 'bots.groups.templates.save',
     permission: 'workspace',
     params: BotGroupSquadTemplateSave,
-    handler: (params, context) => {
+    handler: async (params, context) => {
       assertBotGroupOwner(context)
       return runtimeBotGroups(context.runtime).saveTemplate(params)
     }
@@ -181,7 +185,7 @@ export const BOT_GROUP_METHODS = [
     name: 'bots.groups.templates.delete',
     permission: 'workspace',
     params: BotGroupSquadTemplateDelete,
-    handler: (params, context) => {
+    handler: async (params, context) => {
       assertBotGroupOwner(context)
       return runtimeBotGroups(context.runtime).deleteTemplate(params.templateId)
     }
@@ -193,6 +197,42 @@ export const BOT_GROUP_METHODS = [
     handler: async (params, context) => {
       assertBotGroupOwner(context)
       return runtimeBotGroups(context.runtime).initProjectGit(params.folderWorkspaceId)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.capacity',
+    permission: 'workspace',
+    params: BotGroupCapacityQuery,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).capacity(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.prepareRotation',
+    permission: 'workspace',
+    params: BotGroupPrepareRotation,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).prepareRotation(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.rotateSession',
+    permission: 'workspace',
+    params: BotGroupRotateSession,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).rotateSession(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.listHandoffCards',
+    permission: 'workspace',
+    params: BotGroupListHandoffCards,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).listHandoffCards(params)
     }
   })
 ]

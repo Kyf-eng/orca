@@ -102,6 +102,15 @@ export class BotGroupTurnSerializer {
     }
   }
 
+  hasSessionInFlight(groupId: string, sessionId: string): boolean {
+    const state = this.states.get(groupId)
+    return Boolean(
+      state &&
+      (state.active?.sessionId === sessionId ||
+        state.waiters.some((waiter) => waiter.sessionId === sessionId))
+    )
+  }
+
   holdsSerializedMail(groups: BotGroupRuntime, sessionId: string): boolean {
     const found = groups.store.memberOf(sessionId)
     const state =

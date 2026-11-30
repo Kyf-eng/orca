@@ -3,6 +3,7 @@ import type { OrcaRuntimeService } from './orca-runtime'
 import { sessionRepliesInSlack } from '../external-conversations/external-conversation-links'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
 import { botLinkedSkillsFolder } from '../bots/bot-skill-projects'
+import { resolveBotGroupSessionLaunchContext } from '../bots/bot-group-member-runtime'
 import { botStructuredSessionWiring, type WiredBot } from '../bots/bot-structured-session-wiring'
 import { botChatJournal } from '../bots/bot-chat-reads'
 import type { RuntimeStore } from './construction/runtime-store-contract'
@@ -62,7 +63,12 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
         botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
         pairedBotRosters: this.pairedBotRosters.read,
         clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
-        scrubToolSecrets: (bot) => this.scrubBotToolSecrets(bot)
+        scrubToolSecrets: (bot) => this.scrubBotToolSecrets(bot),
+        sessionExtraInstructions: (sessionId) =>
+          resolveBotGroupSessionLaunchContext(
+            this.botSessions.groupRoomOf(sessionId),
+            this.botGroupMeta
+          )
       }),
       assertQueuedMessageAllowed: (sessionId: string, messageId: string) =>
         this.assertStructuredQueuedMessageAllowed(sessionId, messageId),

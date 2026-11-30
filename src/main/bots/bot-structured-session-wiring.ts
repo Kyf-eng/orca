@@ -63,6 +63,7 @@ export function botStructuredSessionWiring(deps: {
   /** Moves saved values an older Orca left behind out of reach; a launch waits for it. */
   scrubToolSecrets?: (bot: Bot) => Promise<void>
   botsRoot?: () => string
+  sessionExtraInstructions?: (sessionId: string) => Promise<string | null> | string | null
 }): Required<
   Pick<
     StructuredAgentSessionRuntimeDeps,
@@ -178,8 +179,9 @@ export function botStructuredSessionWiring(deps: {
     clientName: deps.clientName
   })
   return {
-    resolveSessionInstructions: (record, launchDirectory, linkedSkills, eachStart) => {
+    resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = botOfRecord(record)
+      const extra = await deps.sessionExtraInstructions?.(record.sessionId)
       return botSessionInstructions(
         turnContext,
         bot ? [bot] : [],
@@ -187,7 +189,8 @@ export function botStructuredSessionWiring(deps: {
         launchDirectory,
         linkedSkills,
         managedFs,
-        bot ? botHome.botHomeFolder(bot, botsRoot()) : undefined
+        bot ? botHome.botHomeFolder(bot, botsRoot()) : undefined,
+        extra ?? null
       )
     },
     // The agent turned its roots down after launch: its next turn gets the list.

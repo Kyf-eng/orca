@@ -11,10 +11,24 @@ import {
   BotGroupProjectBindingInputSchema,
   BotGroupRoleKindSchema
 } from './bot-group-project-schema'
+import {
+  BotGroupCapacityQuery,
+  BotGroupListHandoffCards,
+  BotGroupPrepareRotation,
+  BotGroupRotateSession
+} from './bot-group-rotation-schema'
 import { BotGroupSquadTemplateDelete, BotGroupSquadTemplateSave } from './bot-group-template-schema'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 
-export { BotGroupInitProjectGit, BotGroupSquadTemplateDelete, BotGroupSquadTemplateSave }
+export {
+  BotGroupCapacityQuery,
+  BotGroupInitProjectGit,
+  BotGroupListHandoffCards,
+  BotGroupPrepareRotation,
+  BotGroupRotateSession,
+  BotGroupSquadTemplateDelete,
+  BotGroupSquadTemplateSave
+}
 
 const GroupId = lazyZodSchema(() => z.object({ groupId: z.string().min(1) }))
 /** A room in the group: one of its threads, or the original room when absent. */

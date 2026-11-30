@@ -589,9 +589,9 @@ describe('M2 project-scoped bot groups, serialized folders, and squad templates'
     const harness = setupTestGroupHarness({ botsRoot, repos: [repo] })
     databases.push(harness.db)
 
-    expect(harness.groups.listTemplates()).toEqual([])
+    expect(await harness.groups.listTemplates()).toEqual([])
 
-    const first = harness.groups.saveTemplate({
+    const first = await harness.groups.saveTemplate({
       name: 'Core Trio',
       members: [
         { botId: 'bot-pm', roleKind: 'coordinator' },
@@ -603,7 +603,7 @@ describe('M2 project-scoped bot groups, serialized folders, and squad templates'
     })
     expect(first.template.isDefault).toBe(true)
 
-    const second = harness.groups.saveTemplate({
+    const second = await harness.groups.saveTemplate({
       name: 'Fast Pair',
       members: [
         { botId: 'bot-pm', roleKind: 'coordinator' },
@@ -617,7 +617,7 @@ describe('M2 project-scoped bot groups, serialized folders, and squad templates'
       { name: 'Core Trio', isDefault: false }
     ])
 
-    const updatedSecond = harness.groups.saveTemplate({
+    const updatedSecond = await harness.groups.saveTemplate({
       id: second.template.id,
       name: 'Fast Squad',
       members: [
@@ -630,7 +630,7 @@ describe('M2 project-scoped bot groups, serialized folders, and squad templates'
     expect(updatedSecond.template.isDefault).toBe(true)
     expect(updatedSecond.templates.filter((t) => t.isDefault)).toHaveLength(1)
 
-    const defaultTpl = harness.groups.listTemplates().find((t) => t.isDefault)!
+    const defaultTpl = (await harness.groups.listTemplates()).find((t) => t.isDefault)!
     const memberRoles = Object.fromEntries(
       defaultTpl.members.flatMap((m) => (m.roleKind ? [[m.botId, m.roleKind]] : []))
     )
@@ -648,7 +648,7 @@ describe('M2 project-scoped bot groups, serialized folders, and squad templates'
       { botId: 'bot-rev', roleKind: 'reviewer' }
     ])
 
-    const afterDelete = harness.groups.deleteTemplate(second.template.id)
+    const afterDelete = await harness.groups.deleteTemplate(second.template.id)
     expect(afterDelete.deleted).toBe(true)
     expect(afterDelete.templates.map((t) => t.name)).toEqual(['Core Trio'])
     expect(await readdir(projectDir)).toEqual([])

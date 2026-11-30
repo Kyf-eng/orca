@@ -1,3 +1,4 @@
+// Worker-only SQLite helpers for squad templates; imported ONLY by `bot-group-meta-store.ts` inside `bots-db-worker-entry.ts`.
 import { randomUUID } from 'node:crypto'
 import { BotFailureError } from '../../shared/bots/bot-failure-copy'
 import {
@@ -5,9 +6,9 @@ import {
   type BotGroupSquadTemplate,
   type BotGroupSquadTemplateSaveInput
 } from '../../shared/bots/bot-group'
-import type Database from '../sqlite/sync-database'
+import type SyncDatabase from '../sqlite/sync-database'
 
-export function listBotGroupSquadTemplates(db: Database): BotGroupSquadTemplate[] {
+export function listBotGroupSquadTemplates(db: SyncDatabase): BotGroupSquadTemplate[] {
   return db
     .prepare(
       'SELECT record FROM bot_group_templates ORDER BY is_default DESC, updated_at DESC, id ASC'
@@ -20,8 +21,8 @@ export function listBotGroupSquadTemplates(db: Database): BotGroupSquadTemplate[
 }
 
 export function saveBotGroupSquadTemplate(
-  db: Database,
-  transaction: (work: () => void) => void,
+  db: SyncDatabase,
+  inTransaction: <T>(work: () => T) => T,
   input: BotGroupSquadTemplateSaveInput
 ): { template: BotGroupSquadTemplate; templates: BotGroupSquadTemplate[] } {
   const memberBotIds = input.members.map((member) => member.botId)
@@ -39,19 +40,16 @@ export function saveBotGroupSquadTemplate(
     ? BotGroupSquadTemplateSchema.safeParse(JSON.parse(String(existingRow.record))).data
     : undefined
 
-  const id = input.id ?? randomUUID()
-  const isDefault = input.isDefault ?? existing?.isDefault ?? false
-  const updatedAt = Date.now()
   const template = BotGroupSquadTemplateSchema.parse({
-    id,
+    id: input.id ?? randomUUID(),
     name: input.name,
     members: input.members,
     replyMode: input.replyMode,
-    isDefault,
-    updatedAt
+    isDefault: input.isDefault ?? existing?.isDefault ?? false,
+    updatedAt: Date.now()
   })
 
-  transaction(() => {
+  inTransaction(() => {
     if (template.isDefault) {
       db.prepare(
         "UPDATE bot_group_templates SET is_default = 0, record = json_set(record, '$.isDefault', json('false')) WHERE id != ?"
@@ -71,7 +69,7 @@ export function saveBotGroupSquadTemplate(
 }
 
 export function deleteBotGroupSquadTemplate(
-  db: Database,
+  db: SyncDatabase,
   templateId: string
 ): { deleted: true; templates: BotGroupSquadTemplate[] } {
   db.prepare('DELETE FROM bot_group_templates WHERE id = ?').run(templateId)

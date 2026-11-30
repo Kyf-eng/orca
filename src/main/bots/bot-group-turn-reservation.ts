@@ -39,7 +39,8 @@ export async function reserveGroupTurns(
     }
     const operationId = operationIdOf(botId) ?? mintAgentSessionOperationId(Date.now())
     contexts.set(operationId, botGroupContext(history, completed, member))
-    const { name: botName, avatar, avatarColor, avatarOutfit, agent } = bot
+    const { name: botName, avatar, avatarColor, avatarOutfit } = bot
+    const agent = member.runtimeOverride?.agent ?? bot.agent
     return [
       {
         operationId,

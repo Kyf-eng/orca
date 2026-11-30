@@ -10,7 +10,13 @@ import type {
   WorkerRequestTransport,
   WorkerThreadFactory
 } from '../../worker-threads/worker-thread-transport'
+import {
+  BotFailureError,
+  isBotFailureCode,
+  type BotFailureParams
+} from '../../../shared/bots/bot-failure-copy'
 import { BOT_ITEM_ERROR_CODES, type BotItemErrorCode } from '../../../shared/bots/bot-items'
+import { BOT_GROUP_META_OPS, type BotGroupMetaRemote } from '../bot-group-meta-ops'
 import { BotItemError } from '../bot-item-error'
 import { BOT_ITEMS_OPS, type BotItemsCallWrap, type BotItemsRemote } from '../bot-items-ops'
 import { BOT_WORK_OPS, type BotWorkRemote } from '../bot-work-ops'
@@ -42,6 +48,27 @@ function unavailable(message: string): BotItemError {
 
 function isItemErrorCode(code: string | undefined): code is BotItemErrorCode {
   return code === 'invalid_argument' || BOT_ITEM_ERROR_CODES.some((entry) => entry === code)
+}
+
+function extractBotFailureParams(data: unknown): BotFailureParams | undefined {
+  if (typeof data !== 'object' || data === null || !('botFailure' in data)) {
+    return undefined
+  }
+  const bf = data.botFailure
+  if (typeof bf !== 'object' || bf === null || !('params' in bf)) {
+    return undefined
+  }
+  const raw = bf.params
+  if (typeof raw !== 'object' || raw === null) {
+    return undefined
+  }
+  const out: BotFailureParams = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' || typeof v === 'number') {
+      out[k] = v
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 export class BotsDbWorkerClient {
@@ -89,6 +116,10 @@ export class BotsDbWorkerClient {
     if (store === 'items' && isItemErrorCode(response.code)) {
       throw new BotItemError(response.code, response.error, response.data)
     }
+    if (store === 'groupMeta' && isBotFailureCode(response.code)) {
+      const params = extractBotFailureParams(response.data)
+      throw new BotFailureError(response.code, params)
+    }
     throw new Error(response.error)
   }
 
@@ -111,6 +142,18 @@ export class BotsDbWorkerClient {
     )
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: each op forwards its own arguments to the store method of that name, whose return value the worker answers unchanged.
     return remote as unknown as BotWorkRemote
+  }
+
+  /** The bot-group templates and handoff-cards store in `path`, answered by the worker. */
+  groupMeta(path: string): BotGroupMetaRemote {
+    const remote = Object.fromEntries(
+      BOT_GROUP_META_OPS.map((op) => [
+        op,
+        (...args: unknown[]) => this.call('groupMeta', path, op, args)
+      ])
+    )
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: each op forwards its own arguments to the store method of that name, whose return value the worker answers unchanged.
+    return remote as unknown as BotGroupMetaRemote
   }
 
   dispose(): void {

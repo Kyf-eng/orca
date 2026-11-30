@@ -1,9 +1,17 @@
 import type { z } from 'zod'
 import type {
   BotGroup,
+  BotGroupCapacityQueryInput,
+  BotGroupCapacityQueryResult,
   BotGroupCreate,
   BotGroupInitProjectGitResult,
+  BotGroupListHandoffCardsInput,
+  BotGroupListHandoffCardsResult,
+  BotGroupPrepareRotationInput,
+  BotGroupPrepareRotationResult,
   BotGroupRenameThread,
+  BotGroupRotateSessionInput,
+  BotGroupRotateSessionResult,
   BotGroupSend,
   BotGroupSquadTemplateSaveInput,
   BotGroupUpdate
@@ -51,10 +59,11 @@ import { botGroupRoomChat } from './bot-group-automation-run'
 import { nameBotGroupMemberChats } from './bot-group-member-chat-names'
 import { initBotGroupProjectGit } from './bot-group-project-git-init'
 import {
-  deleteBotGroupSquadTemplate,
-  listBotGroupSquadTemplates,
-  saveBotGroupSquadTemplate
-} from './bot-group-templates-store'
+  listBotGroupHandoffCards,
+  prepareBotGroupRotation,
+  queryBotGroupCapacity,
+  rotateBotGroupSession
+} from './bot-group-session-rotation'
 import { BotGroupTurnSerializer } from './bot-group-turn-serializer'
 import type { BotChatLookup } from '../runtime/integrations/automations/runtime-automation-target'
 
@@ -147,29 +156,10 @@ export function assertBotGroupQueuedMessageAllowed(
   }
 }
 
-export function isBotGroupHomeFolderWorkspace(
-  runtime: Partial<Pick<OrcaRuntimeService, 'getExistingOrchestrationDb'>>,
-  folderWorkspaceId: string
-): boolean {
-  const orchestration = runtime.getExistingOrchestrationDb?.()
-  if (!orchestration) {
-    return false
-  }
-  return new BotGroupStore(orchestration.db)
-    .list()
-    .some((group) => group.folderWorkspaceId === folderWorkspaceId)
-}
-
-export function assertNotBotGroupHomeFolderWorkspace(
-  runtime: Partial<Pick<OrcaRuntimeService, 'getExistingOrchestrationDb'>>,
-  folderWorkspaceId: string
-): void {
-  if (isBotGroupHomeFolderWorkspace(runtime, folderWorkspaceId)) {
-    throw new Error(
-      'Cannot delete a bot group home folder workspace directly. Delete the bot group instead.'
-    )
-  }
-}
+export {
+  assertNotBotGroupHomeFolderWorkspace,
+  isBotGroupHomeFolderWorkspace
+} from './bot-group-project-guards'
 
 export function startBotGroupsSoon(runtime: OrcaRuntimeService, isCurrent: () => boolean): void {
   setTimeout(() => {
@@ -245,18 +235,42 @@ export class BotGroupRuntime {
 
   create = (input: z.infer<typeof BotGroupCreate>) => createBotGroup(this, input).then(this.named)
   update = (input: z.infer<typeof BotGroupUpdate>) => updateBotGroup(this, input).then(this.named)
-  listTemplates = () => listBotGroupSquadTemplates(this.store.db)
+  metaStore = () => this.runtime.botGroupMeta()
+  listTemplates = () => this.metaStore().listTemplates()
   saveTemplate = (input: BotGroupSquadTemplateSaveInput) => {
     this.runtime.bots.assertEnabled()
-    return saveBotGroupSquadTemplate(this.store.db, (work) => this.store.transaction(work), input)
+    return this.metaStore().saveTemplate(input)
   }
   deleteTemplate = (templateId: string) => {
     this.runtime.bots.assertEnabled()
-    return deleteBotGroupSquadTemplate(this.store.db, templateId)
+    return this.metaStore().deleteTemplate(templateId)
   }
   initProjectGit = (folderWorkspaceId: string): Promise<BotGroupInitProjectGitResult> => {
     this.runtime.bots.assertEnabled()
     return initBotGroupProjectGit(this.runtime, folderWorkspaceId)
+  }
+  capacity = (input: BotGroupCapacityQueryInput): Promise<BotGroupCapacityQueryResult> => {
+    this.runtime.bots.assertEnabled()
+    return queryBotGroupCapacity(this, input)
+  }
+  prepareRotation = (
+    input: BotGroupPrepareRotationInput
+  ): Promise<BotGroupPrepareRotationResult> => {
+    this.runtime.bots.assertEnabled()
+    return prepareBotGroupRotation(this, input)
+  }
+  rotateSession = (input: BotGroupRotateSessionInput): Promise<BotGroupRotateSessionResult> => {
+    this.runtime.bots.assertEnabled()
+    return rotateBotGroupSession(this, input).then((result) => ({
+      ...result,
+      group: this.named(result.group)
+    }))
+  }
+  listHandoffCards = (
+    input: BotGroupListHandoffCardsInput
+  ): Promise<BotGroupListHandoffCardsResult> => {
+    this.runtime.bots.assertEnabled()
+    return listBotGroupHandoffCards(this, input)
   }
   delete = (groupId: string) => deleteBotGroup(this, groupId)
   removeBot = (botId: string) => removeBotFromGroups(this, botId)

@@ -206,6 +206,9 @@ export function mergeBotGroupRoster(
       return []
     }
     const roleKind = memberRoles ? memberRoles[chosen.botId] : existing?.roleKind
+    const runtimeOverride = chosen.runtimeOverride ?? existing?.runtimeOverride
+    const currentHandoffCardId = chosen.currentHandoffCardId ?? existing?.currentHandoffCardId
+    const archivedSessions = chosen.archivedSessions ?? existing?.archivedSessions
     const keepStop = targetChanged || existing !== undefined
     const stoppedThroughSequence = keepStop
       ? (chosen.stoppedThroughSequence ?? existing?.stoppedThroughSequence)
@@ -215,6 +218,9 @@ export function mergeBotGroupRoster(
         botId: chosen.botId,
         sessionId: chosen.sessionId,
         ...(roleKind ? { roleKind } : {}),
+        ...(runtimeOverride ? { runtimeOverride } : {}),
+        ...(currentHandoffCardId ? { currentHandoffCardId } : {}),
+        ...(archivedSessions?.length ? { archivedSessions } : {}),
         ...(stoppedThroughSequence !== undefined ? { stoppedThroughSequence } : {})
       }
     ]

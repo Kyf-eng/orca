@@ -5,53 +5,71 @@ import type {
 } from '../agent-session/journal/agent-session-journal-types'
 import { structuredAgentTurnAnchors } from '../native-chat/transcript/turns/native-chat-turn-membership'
 import { remoteMemberKey } from './bot-group-mentions'
-import { remoteAnswerLines, remoteMemberAsked } from './bot-group-remote-context'
-import type { BotGroup, BotGroupMember, BotGroupMessage } from './bot-group-schema'
+import type { BotGroup, BotGroupMember } from './bot-group-schema'
 
+export * from './bot-group-command-schemas'
+export * from './bot-group-context-health'
+export * from './bot-group-room-context'
 export {
-  BotGroupCreate,
-  BotGroupInitProjectGit,
-  BotGroupRead,
-  BotGroupSquadTemplateDelete,
-  BotGroupSquadTemplateSave,
-  BotGroupUpdate,
-  BotGroupReorder,
-  BotGroupSend,
-  BotGroupStop,
-  BotGroupNewThread,
-  BotGroupRenameThread,
-  BotGroupDelete
-} from './bot-group-command-schemas'
-
-export {
+  BotAgentSchema,
+  BotGroupArchivedSessionSchema,
+  BotGroupHandoffCardSchema,
   BotGroupIsolationModeSchema,
+  BotGroupMemberRuntimeOverrideSchema,
   BotGroupMergePolicySchema,
+  BotGroupPhaseStartedEventSchema,
   BotGroupProjectBindingInputSchema,
   BotGroupProjectConfigSchema,
   BotGroupReplyMode,
   BotGroupRoleKindSchema,
+  BotGroupRotatedMemberSummarySchema,
+  BotGroupRotationEventSchema,
+  BotGroupRotationModeSchema,
+  BotGroupRuntimeOverrideInputSchema,
+  BotGroupSessionRotatedEventSchema,
   BotGroupSquadTemplateMemberSchema,
   BotGroupSquadTemplateSchema,
   botGroupOwnerMessageBlocks,
   botGroupTurnReplyText,
+  isBotGroupRotationMessage,
   normalizeBotGroupProjectWorkspaceKey,
+  resolveBotGroupCurrentPhase,
+  startsBotGroupRequest,
   withBotGroupTurnAnswer
 } from './bot-group-schema'
 export type {
+  BotAgentRead,
   BotGroup,
+  BotGroupArchivedSession,
+  BotGroupCapacityQueryInput,
+  BotGroupCapacityQueryResult,
+  BotGroupHandoffCard,
   BotGroupInitProjectGitInput,
   BotGroupInitProjectGitResult,
   BotGroupIsolationMode,
   BotGroupLatest,
+  BotGroupListHandoffCardsInput,
+  BotGroupListHandoffCardsResult,
   BotGroupMember,
+  BotGroupMemberRuntimeOverride,
   BotGroupMergePolicy,
   BotGroupMessage,
   BotGroupMessageImage,
+  BotGroupPhaseStartedEvent,
+  BotGroupPrepareRotationInput,
+  BotGroupPrepareRotationResult,
   BotGroupProjectBindingInput,
   BotGroupProjectConfig,
   BotGroupRemoteAsk,
   BotGroupRemoteMember,
   BotGroupRoleKind,
+  BotGroupRotatedMemberSummary,
+  BotGroupRotateSessionInput,
+  BotGroupRotateSessionResult,
+  BotGroupRotationEvent,
+  BotGroupRotationMode,
+  BotGroupRotationTargetMember,
+  BotGroupSessionRotatedEvent,
   BotGroupSquadTemplate,
   BotGroupSquadTemplateDeleteInput,
   BotGroupSquadTemplateMember,
@@ -81,11 +99,11 @@ export function botGroupRoom(group: BotGroup, threadId: string | undefined): Bot
   if (!threadId) {
     return group
   }
-  const thread = group.threads?.find((thread) => thread.id === threadId)
+  const thread = group.threads?.find((entry) => entry.id === threadId)
   if (!thread) {
     throw new Error('This thread is no longer in the group.')
   }
-  return { ...group, members: thread.members }
+  return { ...group, members: thread.members, formerSessionIds: thread.formerSessionIds }
 }
 
 /** The room a current or former member session belongs to: the original room's (no threadId) or
@@ -139,9 +157,7 @@ type GroupJournal = {
   submissions: AgentJournalSnapshot['submissions']
 }
 
-/** The submission a group operation (its queued or client message id) handed to the session. */
 function submissionOf(snapshot: GroupJournal, operationId: string) {
-  // A queued card sent again keeps its id; its latest attempt is the one that counts.
   return snapshot.submissions.findLast(
     (submission) =>
       submission.clientMessageId === operationId || submission.queuedMessageId === operationId
@@ -198,21 +214,18 @@ export function indexBotGroupJournal(
   }
 }
 
-/** The group operation whose message opened this turn, if one did. */
 export function botGroupTurnOperation(snapshot: GroupJournal, turnItemId: string): string | null {
   const anchor = structuredAgentTurnAnchors(snapshot.items, snapshot.submissions).get(turnItemId)
   const submission = snapshot.submissions.find(
-    (submission) =>
-      submission.answeredInTurn?.turnItemId === turnItemId ||
+    (entry) =>
+      entry.answeredInTurn?.turnItemId === turnItemId ||
       (anchor !== undefined &&
-        (submission.providerItemId === anchor ||
-          agentJournalSubmissionKey(submission.clientMessageId) === anchor))
+        (entry.providerItemId === anchor ||
+          agentJournalSubmissionKey(entry.clientMessageId) === anchor))
   )
   return submission ? (submission.queuedMessageId ?? submission.clientMessageId) : null
 }
 
-/** The session took this operation in, so a turn with no loaded rows is older than the window,
- *  not still queued or refused. */
 export function botGroupOperationAdmitted(snapshot: GroupJournal, operationId: string): boolean {
   return submissionOf(snapshot, operationId)?.dispatchState === 'accepted'
 }
@@ -258,8 +271,6 @@ export function botGroupCompletedText(items: readonly AgentJournalRenderItem[]):
   return botGroupCompletedReply(items)?.text ?? null
 }
 
-/** A turn's finished reply (`text` cut for room history, `full` whole) and when it finished; null
- *  until it completes with text. */
 export function botGroupCompletedReply(
   items: readonly AgentJournalRenderItem[]
 ): { text: string; full: string; completedAt: number | undefined } | null {
@@ -276,59 +287,4 @@ export function botGroupCompletedReply(
     )
     .join('\n')
   return full ? { text: full.slice(-16_000), full, completedAt } : null
-}
-
-/** What a member has not seen: posts and replies since it was last asked (all, if new), newest kept
- *  under the cap. Local replies are keyed by operation; remote answers ride on their post. */
-export function botGroupContext(
-  messages: readonly BotGroupMessage[],
-  completed: ReadonlyMap<string, string>,
-  member: Pick<BotGroupMember, 'botId' | 'sessionId'> | { remoteKey: string }
-): string {
-  const local = 'sessionId' in member ? member : null
-  const remoteKey = 'remoteKey' in member ? member.remoteKey : null
-  const seen = messages.findLastIndex((message) =>
-    local
-      ? message.turns.some(
-          (turn) => turn.sessionId === local.sessionId && !turn.mailbox && !turn.error
-        )
-      : remoteMemberAsked(message, remoteKey)
-  )
-  const lines = messages.slice(Math.max(seen, 0)).flatMap((message, index) => [
-    ...(seen !== -1 && index === 0
-      ? []
-      : [
-          {
-            author: message.author,
-            text: message.text,
-            ...(message.images?.length
-              ? { images: message.images.map(({ name, path }) => ({ name, path })) }
-              : {})
-          }
-        ]),
-    ...message.turns.flatMap((turn) => {
-      const text = completed.get(turn.operationId)
-      return text && turn.botId !== local?.botId
-        ? [{ author: { kind: 'bot' as const, id: turn.botId, name: turn.botName }, text }]
-        : []
-    }),
-    ...remoteAnswerLines(message, remoteKey)
-  ])
-  return fitBotGroupContext(lines)
-}
-
-/** The serialized room history a member turn quotes, at most. */
-export const BOT_GROUP_CONTEXT_MAX = 24_000
-
-/** Room history lines serialized under the context budget: the oldest go first, never the last
- *  `kept` (lines a turn must see, such as the reply that handed it the turn). */
-export function fitBotGroupContext(lines: readonly unknown[], kept = 0): string {
-  let start = 0
-  while (
-    start < lines.length - kept &&
-    JSON.stringify(lines.slice(start)).length > BOT_GROUP_CONTEXT_MAX
-  ) {
-    start += 1
-  }
-  return JSON.stringify(lines.slice(start))
 }

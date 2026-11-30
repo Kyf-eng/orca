@@ -9,11 +9,13 @@ import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/ag
 import type { FolderWorkspace } from '../../shared/folder-workspaces/folder-workspace-types'
 import type { Repo } from '../../shared/repository/repo-types'
 import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { structuredAgentRuntimeMetadata } from '../runtime/agent-session/installation/structured-agent-runtime-metadata'
 import { foundAgentSessionRecord } from '../runtime/agent-session/records/agent-session-record-founding'
 import { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import '../runtime/orchestration/federation/peer-mail/peer-mail-relay'
 import { runtimeBotGroups } from './bot-group-runtime'
+import { workerBotGroupMeta } from './bot-group-meta-worker.test-fixture'
 import { botHomeFolder } from './bot-home'
 import { journalSubmission } from './bot-journal-submission.test-fixture'
 import { makeTestBot } from './bot.test-fixture'
@@ -62,6 +64,13 @@ export function setupTestGroupHarness(input: {
   const db = new OrchestrationDb(':memory:')
   const runtime = new OrcaRuntimeService()
   runtime.setOrchestrationDb(db)
+  const groupMeta = workerBotGroupMeta()
+  vi.spyOn(runtime, 'botGroupMeta').mockReturnValue(groupMeta.store)
+  const origClose = db.close.bind(db)
+  vi.spyOn(db, 'close').mockImplementation(() => {
+    groupMeta.dispose()
+    origClose()
+  })
 
   const repos = [...(input.repos ?? [])]
   const folderWorkspaces = [...(input.folderWorkspaces ?? [])]
@@ -156,11 +165,13 @@ export function setupTestGroupHarness(input: {
   )
 
   const createdRecords = new Map<string, AgentSessionRecord>()
+  const createdOptions = new Map<string, Readonly<Record<string, string>> | undefined>()
   const closedSessionIds: string[] = []
   const cancelledSessionIds: string[] = []
   const sessionItems = new Map<string, AgentJournalRenderItem[]>()
   const sessionSubmissions = new Map<string, AgentJournalSubmission[]>()
   const sentOperations = new Set<string>()
+  const sentBodies = new Map<string, unknown>()
   let sendBehavior: (
     sessionId: string,
     operationId: string
@@ -192,10 +203,12 @@ export function setupTestGroupHarness(input: {
         botId?: string
         location: AgentSessionRecord['location']
         provider: 'codex' | 'claude'
+        options?: Readonly<Record<string, string>>
       },
       opts?: { hostLaunchDirectory?: string; publishTab?: () => Promise<void> }
     ) => {
       const sessionId = p.envelope.sessionId
+      createdOptions.set(sessionId, p.options)
       const record = foundAgentSessionRecord(
         {
           sessionId,
@@ -219,7 +232,11 @@ export function setupTestGroupHarness(input: {
     },
     send: async (
       _c: unknown,
-      p: { envelope: { sessionId: string; clientOperationId: string }; beforeRun?: () => void }
+      p: {
+        envelope: { sessionId: string; clientOperationId: string }
+        body?: unknown
+        beforeRun?: () => void
+      }
     ) => {
       p.beforeRun?.()
       const { sessionId, clientOperationId } = p.envelope
@@ -231,6 +248,7 @@ export function setupTestGroupHarness(input: {
         }
       }
       sentOperations.add(`${sessionId}:${clientOperationId}`)
+      sentBodies.set(`${sessionId}:${clientOperationId}`, p.body)
       const submission = journalSubmission({ clientMessageId: clientOperationId })
       sessionSubmissions.set(sessionId, [...(sessionSubmissions.get(sessionId) ?? []), submission])
       return {
@@ -270,7 +288,9 @@ export function setupTestGroupHarness(input: {
           createdRecords.has(id) ? agentSessionConversationView(createdRecords.get(id)!) : null,
         getOperationRow: () => null
       },
-      agents: { definition: () => ({}) }
+      agents: {
+        definition: (agent: string) => structuredAgentRuntimeMetadata(agent)?.definition ?? {}
+      }
     }
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test host implements the structured session surface exercised by group creation, rebinding, retirement, and turn delivery.
@@ -284,10 +304,12 @@ export function setupTestGroupHarness(input: {
     repos,
     folderWorkspaces,
     createdRecords,
+    createdOptions,
     closedSessionIds,
     cancelledSessionIds,
     sessionItems,
     sessionSubmissions,
+    sentBodies,
     setSendBehavior: (fn: typeof sendBehavior) => {
       sendBehavior = fn
     }

@@ -39,7 +39,8 @@ export async function botSessionInstructions(
   /** How to use its linked projects' skills; a resumed agent gets it on its next turn. */
   linkedSkills: string | null = null,
   fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
-  botHomePath?: string
+  botHomePath?: string,
+  extraInstructions?: string | null
 ): Promise<string | null> {
   let neverLinked = false
   const preamble = await botSessionPreamble(
@@ -81,5 +82,5 @@ export async function botSessionInstructions(
     linkedSkills,
     startsFresh(record) || (neverLinked && linkedSkills === null)
   )
-  return linkedSkills ? `${preamble}\n\n${linkedSkills}` : preamble
+  return [preamble, linkedSkills, extraInstructions].filter(Boolean).join('\n\n')
 }

@@ -9,35 +9,68 @@ import { isQuietBotResult, quietBotResultText } from '../bot-quiet-result'
 import { AutomationRunMessageSchema } from '../automations/automation-run-message'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { BotGroupRemoteMemberSchema, StoredBotFailureSchema } from './bot-group-record-schema'
+import {
+  BotGroupRotationEventSchema,
+  type BotGroupRotationEvent
+} from './bot-group-rotation-schema'
 
 export {
   BOT_GROUP_THREAD_TITLE_MAX_LENGTH,
+  BotAgentSchema,
+  BotGroupArchivedSessionSchema,
+  BotGroupHandoffCardSchema,
   BotGroupIsolationModeSchema,
   BotGroupLatestSchema,
+  BotGroupMemberRuntimeOverrideSchema,
   BotGroupMergePolicySchema,
   BotGroupPeerScopeSchema,
+  BotGroupPhaseStartedEventSchema,
   BotGroupProjectBindingInputSchema,
   BotGroupProjectConfigSchema,
   BotGroupRemoteBotsSchema,
   BotGroupRemoteMemberSchema,
   BotGroupReplyMode,
   BotGroupRoleKindSchema,
+  BotGroupRotatedMemberSummarySchema,
+  BotGroupRotationEventSchema,
+  BotGroupRotationModeSchema,
+  BotGroupRuntimeOverrideInputSchema,
   BotGroupSchema,
+  BotGroupSessionRotatedEventSchema,
   BotGroupThreadName,
   LegacyBotGroupSchema,
   normalizeBotGroupProjectWorkspaceKey,
+  resolveBotGroupCurrentPhase,
+  type BotAgentRead,
   type BotGroup,
+  type BotGroupArchivedSession,
+  type BotGroupCapacityQueryInput,
+  type BotGroupCapacityQueryResult,
+  type BotGroupHandoffCard,
   type BotGroupInitProjectGitInput,
   type BotGroupInitProjectGitResult,
   type BotGroupIsolationMode,
   type BotGroupLatest,
+  type BotGroupListHandoffCardsInput,
+  type BotGroupListHandoffCardsResult,
   type BotGroupMember,
+  type BotGroupMemberRuntimeOverride,
   type BotGroupMergePolicy,
   type BotGroupPeerScope,
+  type BotGroupPhaseStartedEvent,
+  type BotGroupPrepareRotationInput,
+  type BotGroupPrepareRotationResult,
   type BotGroupProjectBindingInput,
   type BotGroupProjectConfig,
   type BotGroupRemoteMember,
   type BotGroupRoleKind,
+  type BotGroupRotatedMemberSummary,
+  type BotGroupRotateSessionInput,
+  type BotGroupRotateSessionResult,
+  type BotGroupRotationEvent,
+  type BotGroupRotationMode,
+  type BotGroupRotationTargetMember,
+  type BotGroupSessionRotatedEvent,
   type BotGroupThread,
   type LegacyBotGroup
 } from './bot-group-record-schema'
@@ -171,6 +204,8 @@ export const BotGroupMessageSchema = lazyZodSchema(() =>
       .optional()
       .catch(undefined),
     turns: z.array(BotGroupTurnSchema),
+    /** Timeline divider event when a member session or whole-room milestone phase rotated here. */
+    rotation: BotGroupRotationEventSchema.optional().catch(undefined),
     /** The post's questions to remote members; older or unreadable ones are dropped, never the post. */
     remoteAsks: z.array(BotGroupRemoteAskSchema).optional().catch(undefined)
   })
@@ -181,11 +216,21 @@ export type BotGroupTurn = z.infer<typeof BotGroupTurnSchema>
 export type BotGroupMessageImage = z.infer<typeof BotGroupMessageImageSchema>
 export type BotGroupMessage = z.infer<typeof BotGroupMessageSchema>
 
+export function isBotGroupRotationMessage(
+  message: Pick<BotGroupMessage, 'rotation'>
+): message is BotGroupMessage & { rotation: BotGroupRotationEvent } {
+  return message.rotation !== undefined
+}
+
 /** Whether a line starts a request of its own: a person's post, an item change made outside the
- *  room, or a worker report that landed after a Stop. */
+ *  room, or a worker report that landed after a Stop. Rotation dividers never start requests. */
 export function startsBotGroupRequest(
-  message: Pick<BotGroupMessage, 'author' | 'fromItems' | 'fromReports'>
+  message: Pick<BotGroupMessage, 'author' | 'fromItems' | 'fromReports'> &
+    Partial<Pick<BotGroupMessage, 'rotation'>>
 ): boolean {
+  if (message.rotation !== undefined) {
+    return false
+  }
   return (
     message.author.kind === 'owner' || message.fromItems === true || message.fromReports === true
   )

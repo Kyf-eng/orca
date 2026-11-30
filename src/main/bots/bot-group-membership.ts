@@ -12,6 +12,7 @@ import type { Bot } from '../../shared/bot-types'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
 import { startBotSession, type BotSessionTarget } from './bot-chat-session'
 import { closeBotGroupSessions, retireBotGroupMembers } from './bot-group-member-retirement'
+import { botForGroupMember } from './bot-group-member-runtime'
 import {
   mergeBotGroupRoster,
   planBotGroupProjectUpdate,
@@ -139,11 +140,18 @@ export async function updateBotGroup(
         const rooms = botGroupRoomMembers(previous)
         for (let roomIndex = 0; roomIndex < rooms.length; roomIndex++) {
           const threadId = roomIndex === 0 ? undefined : previous.threads?.[roomIndex - 1]?.id
+          const existingRoom = rooms[roomIndex] ?? []
           freshByRoom.push(
-            await startMembers(groups, botsToStart, sessionTarget, {
-              groupId: previous.id,
-              ...(threadId ? { threadId } : {})
-            })
+            await startMembers(
+              groups,
+              botsToStart,
+              sessionTarget,
+              {
+                groupId: previous.id,
+                ...(threadId ? { threadId } : {})
+              },
+              (botId) => existingRoom.find((entry) => entry.botId === botId)?.runtimeOverride
+            )
           )
         }
       }
@@ -227,7 +235,8 @@ export function createBotGroupThread(
         previous.members.map((member) => member.botId)
       ),
       sessionTarget,
-      { groupId, threadId }
+      { groupId, threadId },
+      (botId) => previous.members.find((entry) => entry.botId === botId)?.runtimeOverride
     )
     const members = startedMembers.map((member) => {
       const roleKind = previous.members.find((entry) => entry.botId === member.botId)?.roleKind
@@ -256,6 +265,7 @@ export function deleteBotGroup(groups: BotGroupRuntime, groupId: string): Promis
     groups.store.deleteGroup(groupId)
     groups.untrackHomeFolderId?.(group.folderWorkspaceId)
     publishMembershipRevocation(botGroupRoomMembers(group).flat())
+    await groups.metaStore?.().deleteGroupHandoffCards(groupId)
     groups.changed()
     await closeBotGroupSessions(groups, botGroupRoomMembers(group).flat())
     await groups.runtime.deleteFolderWorkspace(group.folderWorkspaceId)
@@ -275,17 +285,22 @@ async function startMembers(
   groups: BotGroupRuntime,
   bots: readonly Bot[],
   sessionTarget?: BotGroupSessionTarget,
-  room: { groupId: string; threadId?: string } = { groupId: '' }
+  room: { groupId: string; threadId?: string } = { groupId: '' },
+  runtimeOverrideOf?: (botId: string) => BotGroupMember['runtimeOverride']
 ): Promise<BotGroupMember[]> {
   const started = await Promise.allSettled(
-    bots.map(async (bot) => ({
-      botId: bot.id,
-      sessionId: await startBotSession(groups.runtime, bot, {
-        ...resolveMemberSessionTarget(sessionTarget, bot, room),
-        sessionId: `bot-group-member-${randomUUID()}`,
-        background: true
-      })
-    }))
+    bots.map(async (bot) => {
+      const runtimeOverride = runtimeOverrideOf?.(bot.id)
+      return {
+        botId: bot.id,
+        sessionId: await startBotSession(groups.runtime, botForGroupMember(bot, runtimeOverride), {
+          ...resolveMemberSessionTarget(sessionTarget, bot, room),
+          sessionId: `bot-group-member-${randomUUID()}`,
+          background: true
+        }),
+        ...(runtimeOverride ? { runtimeOverride } : {})
+      }
+    })
   )
   const members = started.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
   const failed = started.find((result) => result.status === 'rejected')

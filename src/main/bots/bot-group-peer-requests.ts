@@ -247,7 +247,7 @@ export function reserveGroupMailTurn(
         avatar: bot.avatar,
         ...(bot.avatarColor ? { avatarColor: bot.avatarColor } : {}),
         ...(bot.avatarOutfit ? { avatarOutfit: bot.avatarOutfit } : {}),
-        agent: bot.agent,
+        agent: member.runtimeOverride?.agent ?? bot.agent,
         sessionId: member.sessionId,
         mailbox: true
       }

@@ -116,7 +116,15 @@ function primaryWorktreeForRepo(
   }
 }
 
-export function buildBotGroupProjectCandidates(args: {
+export function buildBotGroupProjectCandidates({
+  repos,
+  worktreesByRepo,
+  folderWorkspaces,
+  hostId,
+  bots,
+  groups,
+  currentConfig
+}: {
   repos: readonly Repo[]
   worktreesByRepo: Record<string, Worktree[]>
   folderWorkspaces: readonly FolderWorkspace[]
@@ -129,12 +137,12 @@ export function buildBotGroupProjectCandidates(args: {
   const repoPathKeys = new Set<string>()
   const seenKeys = new Set<string>()
 
-  for (const repo of args.repos) {
+  for (const repo of repos) {
     const repoHostId = getRepoExecutionHostId(repo)
-    if (!isEligibleBotGroupRepo(repo) || repoHostId !== args.hostId) {
+    if (!isEligibleBotGroupRepo(repo) || repoHostId !== hostId) {
       continue
     }
-    const { worktreeId, baseBranch } = primaryWorktreeForRepo(repo, args.worktreesByRepo)
+    const { worktreeId, baseBranch } = primaryWorktreeForRepo(repo, worktreesByRepo)
     const workspaceKey = worktreeWorkspaceKey(worktreeId)
     if (seenKeys.has(workspaceKey)) {
       continue
@@ -146,17 +154,17 @@ export function buildBotGroupProjectCandidates(args: {
       name: repo.displayName,
       path: repo.path,
       kind: isFolderRepo(repo) ? 'folder-repo' : 'git-repo',
-      hostId: args.hostId,
+      hostId,
       repoId: repo.id,
       ...(baseBranch ? { baseBranch } : {})
     })
   }
 
-  for (const folder of args.folderWorkspaces) {
-    if (getRepoExecutionHostId(folder) !== args.hostId) {
+  for (const folder of folderWorkspaces) {
+    if (getRepoExecutionHostId(folder) !== hostId) {
       continue
     }
-    if (!isEligibleUserFolderWorkspace(folder, args.bots, args.groups)) {
+    if (!isEligibleUserFolderWorkspace(folder, bots, groups)) {
       continue
     }
     if (repoPathKeys.has(normalizeRuntimePathForComparison(folder.folderPath))) {
@@ -172,27 +180,27 @@ export function buildBotGroupProjectCandidates(args: {
       name: folder.name,
       path: folder.folderPath,
       kind: 'plain-folder',
-      hostId: args.hostId,
+      hostId,
       folderWorkspaceId: folder.id
     })
   }
 
-  if (args.currentConfig) {
-    const currentKey = normalizeBotGroupProjectWorkspaceKey(args.currentConfig.targetWorkspaceId)
+  if (currentConfig) {
+    const currentKey = normalizeBotGroupProjectWorkspaceKey(currentConfig.targetWorkspaceId)
     if (!seenKeys.has(currentKey)) {
       const scope = parseWorkspaceKey(currentKey)
       const fallbackName =
         (scope?.type === 'worktree' ? getWorktreePathBasenameFromId(scope.worktreeId) : null) ??
-        args.currentConfig.repoId ??
+        currentConfig.repoId ??
         currentKey
       candidates.push({
         workspaceKey: currentKey,
         name: fallbackName,
         path: '',
         kind: 'unresolved',
-        hostId: args.hostId,
-        repoId: args.currentConfig.repoId,
-        baseBranch: args.currentConfig.baseBranch,
+        hostId,
+        repoId: currentConfig.repoId,
+        baseBranch: currentConfig.baseBranch,
         ...(scope?.type === 'folder' ? { folderWorkspaceId: scope.folderWorkspaceId } : {})
       })
     }

@@ -20,8 +20,8 @@ import {
   botGroupOwnerMessageBlocks,
   botGroupRoom,
   findBotGroupRoom,
-  type BotGroupMessage,
-  type BotGroupTurn as Turn
+  isBotGroupRotationMessage,
+  type BotGroupMessage
 } from '../../../../shared/bots/bot-group'
 import { NativeChatComposer } from '../native-chat/composer/NativeChatComposer'
 import { NativeChatPaneFileDropSurface } from '../native-chat/attachments/intake/NativeChatPaneFileDropSurface'
@@ -35,7 +35,6 @@ import { NativeChatTranscriptColumn } from '../native-chat/NativeChatTranscriptC
 import { NativeChatTranscriptViewport } from '../native-chat/NativeChatTranscriptViewport'
 import { useNativeChatSurface } from '../native-chat/use-native-chat-surface'
 import { NativeChatSurface, NativeChatSurfaceFindBar } from '../native-chat/NativeChatSurface'
-import { buildBotGroupMemberSessionRefs } from '../../../../shared/bots/bot-group-transcript'
 import { useBotGroupLinkContextFor, type BotGroupRoomLinks } from './use-bot-group-room-links'
 import { MessageRow } from '../native-chat/messages/rows/NativeChatMessageRow'
 import { BotGroupSessionReader, type BotGroupSession } from './BotGroupSessionReader'
@@ -45,6 +44,11 @@ import { BotGroupTranscriptRows, useBotGroupTranscriptRows } from './bot-group-t
 import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
 import { BotGroupApprovalDock } from './BotGroupApprovalDock'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
+import { BotGroupRotationDivider } from './BotGroupRotationDivider'
+import {
+  buildBotGroupRoomMemberSessions,
+  buildBotGroupRoomSessionReaders
+} from './bot-group-room-sessions'
 import {
   readNativeChatDraftCache,
   writeNativeChatDraftCache
@@ -101,7 +105,7 @@ export function BotGroupChat({
       }),
     []
   )
-  const { data, apply, loadEarlier } = useBotGroupTranscript(
+  const { data, apply, loadEarlier, refresh } = useBotGroupTranscript(
     place?.group,
     threadId,
     isVisible,
@@ -112,43 +116,16 @@ export function BotGroupChat({
   const messages = useMemo(() => botGroupRoomOrder(loaded), [loaded])
   const sessionLocations = data?.sessionLocations
   const memberSessions = useMemo(
-    () => buildBotGroupMemberSessionRefs(group, messages, sessionLocations),
+    () => buildBotGroupRoomMemberSessions(group, messages, sessionLocations),
     [group, messages, sessionLocations]
   )
   const fileContexts = useBotGroupFileContexts(bots, group, tabId, memberSessions)
   const roomContext = (group && fileContexts.get(group.id)) ?? null
   useBotGroupRoomRead(group?.folderWorkspaceId, isVisible)
-  const readers = useMemo(() => {
-    if (!group) {
-      return []
-    }
-    const bySession = new Map<
-      string,
-      Pick<Turn, 'sessionId' | 'agent'> & { operationIds: string[] }
-    >()
-    for (const member of group.members) {
-      const bot = bots.find((bot) => bot.id === member.botId && bot.hostId === group.hostId)
-      if (bot) {
-        bySession.set(member.sessionId, {
-          sessionId: member.sessionId,
-          agent: bot.agent,
-          operationIds: []
-        })
-      }
-    }
-    for (const message of messages) {
-      for (const turn of message.turns) {
-        if (!turn.revoked && !turn.frozenItems && turn.error === undefined) {
-          bySession.set(turn.sessionId, {
-            sessionId: turn.sessionId,
-            agent: turn.agent,
-            operationIds: [...(bySession.get(turn.sessionId)?.operationIds ?? []), turn.operationId]
-          })
-        }
-      }
-    }
-    return [...bySession.values()]
-  }, [group, bots, messages])
+  const readers = useMemo(
+    () => buildBotGroupRoomSessionReaders(group, bots, messages),
+    [group, bots, messages]
+  )
   const { room, mentionNames, recipientId } = useBotGroupComposerRoom(
     `bot-group:${roomId}`,
     group,
@@ -283,9 +260,17 @@ export function BotGroupChat({
         {group ? (
           <BotGroupChatHeader
             group={group}
+            threadId={threadId}
+            sessions={sessions}
+            messages={messages}
             onGroupUpdated={(saved) =>
               apply({ kind: 'group', group: botGroupRoom(saved, threadId) })
             }
+            onRotated={(result) => {
+              apply({ kind: 'sent', message: result.message })
+              refresh()
+              jumpToLatest()
+            }}
           />
         ) : null}
         {group
@@ -341,7 +326,13 @@ export function BotGroupChat({
                 ) : (
                   messages.map((message) => (
                     <div key={message.id} className="space-y-5">
-                      {ownerRows.has(message.id) ? (
+                      {isBotGroupRotationMessage(message) && message.rotation ? (
+                        <BotGroupRotationDivider
+                          group={data.group}
+                          event={message.rotation}
+                          bots={bots}
+                        />
+                      ) : ownerRows.has(message.id) ? (
                         <MessageRow
                           message={ownerRows.get(message.id)!}
                           expandSignal={false}

@@ -7,7 +7,6 @@ import {
 } from '../../shared/workspace/identity/workspace-scope'
 import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { nonInteractiveGitEnv } from '../git/command-runner/git-environment/git-process-env'
-import { resolveSelectedLocalCommand } from '../ipc/command-path/command-path-resolver'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { runtimePathsEqual } from '../runtime/workspaces/catalog/runtime-worktree-path-identity'
 import { normalizeBotWorkingDirectory } from './bot-chat-session'
@@ -26,7 +25,7 @@ async function runProjectGit(cwd: string, args: string[]) {
   }
   try {
     const result = await runProcess({
-      program: resolveSelectedLocalCommand('git', { env, cwd }),
+      program: 'git',
       args,
       cwd,
       env,

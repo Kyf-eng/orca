@@ -1,5 +1,9 @@
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { isBotGroupMemberSession } from '../../shared/bots/bot-group'
+import {
+  isBotGroupMemberSession,
+  type BotGroup,
+  type BotGroupMember
+} from '../../shared/bots/bot-group'
 import {
   botGroupRoomOfSession,
   markBotGroupRoomUnread,
@@ -64,7 +68,9 @@ export type BotSessionHooks = {
   turnReplied: (sessionId: string, turnId: string) => void
   /** A chat's request failed; only a bot's tells its senders why. */
   requestFailed: (failure: StructuredAgentSessionRequestFailure) => void
-  groupRoomOf: (sessionId: string) => BotGroupRoomOfSession | null
+  groupRoomOf: (
+    sessionId: string
+  ) => (BotGroupRoomOfSession & { group: BotGroup; member: BotGroupMember }) | null
   /** What a bot's other chats did lately, for a turn of one of its chats. */
   recentChats: (botId: string, sessionId: string) => Promise<BotRecentChatsSection | null>
   /** The every-fifth-turn note on questions the owner left unanswered, and the notes on an owner

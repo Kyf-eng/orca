@@ -50,6 +50,9 @@ export function readBotGroupSessionLocations(
   }
   for (const member of group.members) {
     recordLocation(member.sessionId, member.botId)
+    for (const archived of member.archivedSessions ?? []) {
+      recordLocation(archived.sessionId, member.botId)
+    }
   }
   for (const message of messages) {
     for (const turn of message.turns) {

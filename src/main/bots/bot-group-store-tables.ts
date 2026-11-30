@@ -12,7 +12,8 @@ import type { BotGroup } from '../../shared/bots/bot-group'
 const KEPT_FIELDS = [
   ['bot_groups', 'remoteMembers'],
   ['bot_group_messages', 'images'],
-  ['bot_group_messages', 'remoteAsks']
+  ['bot_group_messages', 'remoteAsks'],
+  ['bot_group_messages', 'rotation']
 ] as const
 
 function keepFieldTrigger(table: string, field: string): string {
@@ -95,12 +96,7 @@ export function createBotGroupTables(db: Database): boolean {
     -- The post each remote question went with, so its answer's mail finds it without reading rooms.
     CREATE TABLE IF NOT EXISTS bot_group_remote_asks (request_id TEXT PRIMARY KEY, message_id TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS bot_group_remote_asks_message ON bot_group_remote_asks(message_id);
-    CREATE TABLE IF NOT EXISTS bot_group_remote_asks_scanned (id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS bot_group_templates (
-      id TEXT PRIMARY KEY,
-      is_default INTEGER NOT NULL DEFAULT 0,
-      updated_at INTEGER NOT NULL,
-      record TEXT NOT NULL);`)
+    CREATE TABLE IF NOT EXISTS bot_group_remote_asks_scanned (id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL);`)
   for (const [table, field] of KEPT_FIELDS) {
     db.exec(keepFieldTrigger(table, field))
   }

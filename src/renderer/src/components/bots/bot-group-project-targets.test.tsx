@@ -20,6 +20,10 @@ import {
 } from './bot-group-project-matching'
 import { toggleBotGroupMemberSelection } from './bot-group-members-dialog-save'
 import { buildBotGroupProjectCandidates } from './bot-group-project-targets'
+import {
+  buildBotGroupRoomMemberSessions,
+  buildBotGroupRoomSessionReaders
+} from './bot-group-room-sessions'
 import { useBotGroupFileContexts } from './BotGroupTranscriptOwner'
 import {
   resolveLeadingSectionHeaderRepo,
@@ -291,5 +295,107 @@ describe('bot-group-project-targets & migrated transcript link contexts', () => 
 
     const onlyNoticeRows: RenderRow[] = [headerRow, pendingRow]
     expect(sectionHasWorkspaceRowBelowHeader(onlyNoticeRows, 0)).toBe(false)
+  })
+
+  it('keeps rotated archivedSessions bound to the project path for file links while pre-migration formerSessionIds stay on Bot Home', () => {
+    act(() => {
+      useAppStore.setState({
+        repos: [gitRepo],
+        worktreesByRepo: { orca: [mainWorktree] },
+        folderWorkspaces: [
+          botHomeFolder,
+          makeFolderWorkspace({
+            id: 'fw-be',
+            projectGroupId: 'bots',
+            name: 'be',
+            folderPath: '/Users/dev/.orca/bots/be'
+          }),
+          groupHomeFolder
+        ]
+      })
+    })
+
+    const rotatedGroup: BotGroup = {
+      ...migratedGroup,
+      members: [
+        {
+          botId: 'fe',
+          sessionId: 's-fe-phase-2',
+          roleKind: 'coder',
+          runtimeOverride: { agent: 'codex', model: 'gpt-5.3-codex' },
+          archivedSessions: [
+            {
+              sessionId: 's-fe-phase-1',
+              phase: 1,
+              agent: 'claude',
+              archivedAt: 100
+            }
+          ]
+        }
+      ],
+      formerSessionIds: ['s-fe-legacy', 's-fe-phase-1']
+    }
+
+    const memberSessions = buildBotGroupRoomMemberSessions(rotatedGroup, [
+      {
+        turns: [
+          {
+            operationId: 'op-leg',
+            botId: 'fe',
+            botName: 'fe',
+            avatar: null,
+            agent: 'claude',
+            sessionId: 's-fe-legacy'
+          }
+        ]
+      }
+    ])
+    const { result } = renderHook(() =>
+      useBotGroupFileContexts(bots, rotatedGroup, 'tab-room-1', memberSessions)
+    )
+
+    expect(result.current.get('s-fe-phase-2')?.runtimeContext.worktreePath).toBe('/projects/orca')
+    expect(result.current.get('s-fe-phase-1')?.runtimeContext.worktreePath).toBe('/projects/orca')
+    expect(result.current.get('s-fe-legacy')?.runtimeContext.worktreePath).toBe(
+      '/Users/dev/.orca/bots/fe'
+    )
+  })
+
+  it('uses runtimeOverride.agent for active session readers while preserving historical turn agents', () => {
+    const rotatedGroup: BotGroup = {
+      ...migratedGroup,
+      members: [
+        {
+          botId: 'fe',
+          sessionId: 's-fe-phase-2',
+          runtimeOverride: { agent: 'codex', model: 'gpt-5.3-codex' }
+        },
+        {
+          botId: 'be',
+          sessionId: 's-be-phase-2'
+        }
+      ]
+    }
+
+    const readers = buildBotGroupRoomSessionReaders(rotatedGroup, bots, [
+      {
+        turns: [
+          {
+            operationId: 'op-1',
+            botId: 'fe',
+            botName: 'fe',
+            avatar: null,
+            agent: 'claude',
+            sessionId: 's-fe-phase-1'
+          }
+        ]
+      }
+    ])
+
+    expect(readers).toEqual([
+      { sessionId: 's-fe-phase-2', agent: 'codex', operationIds: [] },
+      { sessionId: 's-be-phase-2', agent: 'claude', operationIds: [] },
+      { sessionId: 's-fe-phase-1', agent: 'claude', operationIds: ['op-1'] }
+    ])
   })
 })

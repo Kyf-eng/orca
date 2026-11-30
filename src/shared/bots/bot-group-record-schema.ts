@@ -4,6 +4,10 @@ import { BotAvatarColorSchema } from './bot-avatar-color'
 import { BotStoredOutfitSchema } from './bot-avatar-outfit'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { BotGroupProjectConfigSchema, BotGroupRoleKindSchema } from './bot-group-project-schema'
+import {
+  BotGroupArchivedSessionSchema,
+  BotGroupMemberRuntimeOverrideSchema
+} from './bot-group-rotation-schema'
 
 export {
   BotGroupIsolationModeSchema,
@@ -20,6 +24,37 @@ export {
   type BotGroupProjectConfig,
   type BotGroupRoleKind
 } from './bot-group-project-schema'
+export {
+  BotAgentSchema,
+  BotGroupArchivedSessionSchema,
+  BotGroupHandoffCardSchema,
+  BotGroupMemberRuntimeOverrideSchema,
+  BotGroupPhaseStartedEventSchema,
+  BotGroupRotatedMemberSummarySchema,
+  BotGroupRotationEventSchema,
+  BotGroupRotationModeSchema,
+  BotGroupRuntimeOverrideInputSchema,
+  BotGroupSessionRotatedEventSchema,
+  resolveBotGroupCurrentPhase,
+  type BotAgentRead,
+  type BotGroupArchivedSession,
+  type BotGroupCapacityQueryInput,
+  type BotGroupCapacityQueryResult,
+  type BotGroupHandoffCard,
+  type BotGroupListHandoffCardsInput,
+  type BotGroupListHandoffCardsResult,
+  type BotGroupMemberRuntimeOverride,
+  type BotGroupPhaseStartedEvent,
+  type BotGroupPrepareRotationInput,
+  type BotGroupPrepareRotationResult,
+  type BotGroupRotatedMemberSummary,
+  type BotGroupRotateSessionInput,
+  type BotGroupRotateSessionResult,
+  type BotGroupRotationEvent,
+  type BotGroupRotationMode,
+  type BotGroupRotationTargetMember,
+  type BotGroupSessionRotatedEvent
+} from './bot-group-rotation-schema'
 
 // Read back through readBotFailure, which drops a code this build doesn't know.
 export const StoredBotFailureSchema = lazyZodSchema(() =>
@@ -40,12 +75,15 @@ export const BotGroupReplyMode = lazyZodSchema(() =>
   ])
 )
 
-/** A member's lifetime is its session: a bot that rejoins gets a new one. */
+/** A member's lifetime is its session: a bot that rejoins or rotates gets a new one. */
 export const BotGroupMemberSchema = lazyZodSchema(() =>
   z.object({
     botId: z.string().min(1),
     sessionId: z.string().min(1),
     roleKind: BotGroupRoleKindSchema.optional(),
+    runtimeOverride: BotGroupMemberRuntimeOverrideSchema.optional().catch(undefined),
+    currentHandoffCardId: z.string().min(1).optional(),
+    archivedSessions: z.array(BotGroupArchivedSessionSchema).optional().catch(undefined),
     stoppedThroughSequence: z.number().int().nonnegative().optional()
   })
 )
@@ -136,6 +174,7 @@ export const BotGroupSchema = lazyZodSchema(() =>
     formerSessionIds: FormerSessionIds,
     threads: z.array(BotGroupThreadSchema).optional(),
     replyMode: BotGroupReplyMode,
+    currentPhase: z.number().int().positive().optional().catch(undefined),
     projectConfig: BotGroupProjectConfigSchema.optional().catch(undefined),
     /** Listed beside the record, never in it: its place in the sidebar, set by a drag. */
     sidebarOrder: z.number().int().nonnegative().optional(),
