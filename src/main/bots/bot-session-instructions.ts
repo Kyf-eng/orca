@@ -1,9 +1,49 @@
 // A bot session's launch instructions, recorded in its turn context as what its agent was given.
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { Bot } from '../../shared/bot-types'
+import {
+  BOT_GROUP_REVIEW_APPROVED_TAG,
+  BOT_GROUP_REVIEW_CHANGES_REQUESTED_TAG,
+  resolveBotGroupMergePolicy,
+  type BotGroup,
+  type BotGroupMember
+} from '../../shared/bots/bot-group'
 import { botRulesBlock, botSessionPreamble } from './bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
+
+export function buildBotGroupRoleWorktreeInstructions(
+  group: Pick<BotGroup, 'projectConfig'>,
+  member: Pick<BotGroupMember, 'roleKind' | 'roleBranch'>,
+  fallbackBaseBranch?: string
+): string | null {
+  if (group.projectConfig?.isolationMode !== 'role-worktree' || !member.roleKind) {
+    return null
+  }
+  const baseBranch = group.projectConfig.baseBranch ?? fallbackBaseBranch ?? 'HEAD'
+  const mergePolicy = resolveBotGroupMergePolicy(group.projectConfig)
+  if (member.roleKind === 'coder') {
+    const branch = member.roleBranch ?? '<role-branch>'
+    return [
+      `Role Worktree Workflow (coder · branch \`${branch}\` -> \`${baseBranch}\`):`,
+      `- Your session runs inside an isolated Orca-managed Git worktree on branch \`${branch}\` branched off \`${baseBranch}\`.`,
+      `- Commit completed work on \`${branch}\` with clean \`git status\` so \`@reviewer\` can inspect \`git diff ${baseBranch}...${branch}\` and merge into \`${baseBranch}\`.`,
+      `- If a merge conflict is bounced back to you, run \`git rebase ${baseBranch}\` (or \`git merge ${baseBranch}\`) in this worktree, resolve all conflict markers cleanly, and commit.`
+    ].join('\n')
+  }
+  if (member.roleKind === 'reviewer') {
+    return [
+      `Role Worktree Review Workflow (reviewer · main checkout \`${baseBranch}\`):`,
+      `- You run on the main checkout (\`${baseBranch}\`). Coder members commit on isolated role branches.`,
+      `- Inspect submitted coder branches using \`git log ${baseBranch}..<roleBranch> --oneline\` and \`git diff ${baseBranch}...<roleBranch>\`.`,
+      `- End every code review reply with an explicit machine-readable verdict tag: \`${BOT_GROUP_REVIEW_APPROVED_TAG}\` (or \`[ORCA_REVIEW_VERDICT: APPROVED <roleBranch>]\`) when ready to merge, or \`${BOT_GROUP_REVIEW_CHANGES_REQUESTED_TAG}\` (or \`[ORCA_REVIEW_VERDICT: CHANGES_REQUESTED <roleBranch>]\`) with actionable feedback.`
+    ].join('\n')
+  }
+  return [
+    `Role Worktree Coordination (coordinator · main checkout \`${baseBranch}\` · merge policy: \`${mergePolicy}\`):`,
+    `- You coordinate from the main checkout (\`${baseBranch}\`) while coder members edit in isolated role worktrees.`
+  ].join('\n')
+}
 
 function startsFresh(record: BotSessionLaunch): boolean {
   return record.instructionsEachStart || record.providerHandleChain.length === 0

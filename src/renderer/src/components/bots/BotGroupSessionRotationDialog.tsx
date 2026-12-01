@@ -1,7 +1,8 @@
 import React from 'react'
-import { AlertTriangle, Loader2, RefreshCw, Rocket } from 'lucide-react'
+import { AlertTriangle, GitBranch, RefreshCw, Rocket } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import {
   Dialog,
   DialogContent,
@@ -68,6 +69,11 @@ export function BotGroupSessionRotationDialog({
     ? formatBotGroupRuntimeSummary(state.targetBot.agent, state.targetBot.launch?.model)
     : botAgentLabel('claude')
   const phaseMembers = state.prepared?.targetMembers ?? []
+  const unmergedMembers = phaseMembers.filter(
+    (m) => (m.unmergedCommitCount ?? 0) > 0 || (m.dirtyFileCount ?? 0) > 0
+  )
+  const baseBranchName =
+    group.projectConfig?.baseBranch ?? t('bots.groups.merge.baseBranchFallback', 'the base branch')
 
   return (
     <Dialog open onOpenChange={(open) => !open && !state.rotating && onClose()}>
@@ -181,7 +187,7 @@ export function BotGroupSessionRotationDialog({
             <div className="flex items-center gap-2">
               {state.showLoadingSpinner ? (
                 <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
-                  <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+                  <LoadingSpinner className="size-3" />
                   {t('bots.groups.rotation.generatingPreview', 'Preparing…')}
                 </span>
               ) : null}
@@ -219,6 +225,93 @@ export function BotGroupSessionRotationDialog({
           </p>
         </div>
 
+        {unmergedMembers.length > 0 ? (
+          <div
+            role="alert"
+            data-bot-group-rotation-unmerged-warning=""
+            className="flex items-start gap-2.5 rounded-md border border-status-warning-border bg-status-warning-background px-3 py-2.5 text-xs text-foreground"
+          >
+            <GitBranch className="mt-0.5 size-4 shrink-0 text-status-warning-text" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="font-medium text-foreground">
+                {isPhase
+                  ? t(
+                      'bots.groups.rotation.unmergedPhaseTitle',
+                      'Unmerged coder worktree changes detected'
+                    )
+                  : t(
+                      'bots.groups.rotation.unmergedMemberTitle',
+                      'Unmerged worktree changes on @{{name}}',
+                      { name: memberName }
+                    )}
+              </p>
+              <ul className="space-y-1">
+                {unmergedMembers.map((memberItem) => {
+                  const unmergedCount = memberItem.unmergedCommitCount ?? 0
+                  const dirtyCount = memberItem.dirtyFileCount ?? 0
+                  const details: string[] = []
+                  if (unmergedCount === 1) {
+                    details.push(
+                      t('bots.groups.rotation.unmergedCommitsSingle', '1 unmerged commit')
+                    )
+                  } else if (unmergedCount > 1) {
+                    details.push(
+                      t('bots.groups.rotation.unmergedCommitsCount', '{{count}} unmerged commits', {
+                        count: unmergedCount
+                      })
+                    )
+                  }
+                  if (dirtyCount === 1) {
+                    details.push(t('bots.groups.rotation.dirtyFilesSingle', '1 uncommitted file'))
+                  } else if (dirtyCount > 1) {
+                    details.push(
+                      t('bots.groups.rotation.dirtyFilesCount', '{{count}} uncommitted files', {
+                        count: dirtyCount
+                      })
+                    )
+                  }
+                  return (
+                    <li
+                      key={memberItem.botId}
+                      data-bot-group-rotation-unmerged-member={memberItem.botId}
+                      className="min-w-0"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5 text-foreground">
+                        <span className="shrink-0 font-medium">@{memberItem.botName}</span>
+                        {memberItem.roleBranch ? (
+                          <span
+                            className="truncate font-mono text-2xs text-muted-foreground"
+                            title={memberItem.roleBranch}
+                          >
+                            {memberItem.roleBranch}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-muted-foreground">{details.join(' · ')}</div>
+                    </li>
+                  )
+                })}
+              </ul>
+              <p className="text-muted-foreground">
+                {isPhase
+                  ? t(
+                      'bots.groups.rotation.unmergedPhaseBody',
+                      'Starting Phase #{{phase}} fast-forwards clean coder worktrees to {{baseBranch}} while keeping unmerged or uncommitted branch changes intact. Merge ready branches first if they belong in {{baseBranch}}.',
+                      {
+                        phase: String(state.nextPhase),
+                        baseBranch: baseBranchName
+                      }
+                    )
+                  : t(
+                      'bots.groups.rotation.unmergedMemberBody',
+                      'Rotating starts a fresh session in @{{name}}’s role worktree while keeping existing branch files intact.',
+                      { name: memberName }
+                    )}
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         {hasInFlight ? (
           <div
             role="alert"
@@ -242,14 +335,9 @@ export function BotGroupSessionRotationDialog({
           </div>
         ) : null}
 
-        {state.previewError ? (
+        {state.previewError || state.rotateError ? (
           <p role="alert" className="text-xs text-destructive">
-            {state.previewError}
-          </p>
-        ) : null}
-        {state.rotateError ? (
-          <p role="alert" className="text-xs text-destructive">
-            {state.rotateError}
+            {state.rotateError ?? state.previewError}
           </p>
         ) : null}
 

@@ -14,8 +14,15 @@ import {
   type BotGroupRotationTargetMember
 } from '../../shared/bots/bot-group'
 import { completedGroupReplies } from './bot-group-completed-replies'
+import { inspectWorktreeDivergence } from './bot-group-git-exec'
 import { buildBotGroupHandoffMarkdown } from './bot-group-handoff-card-builder'
 import { requireGroupBots } from './bot-group-membership'
+import {
+  findLocalGitRepoForProjectConfig,
+  resolveConfiguredBaseBranch,
+  resolveEffectiveRepoBaseBranch,
+  resolveRoleWorktreeInfo
+} from './bot-group-role-worktrees'
 import type { BotGroupRuntime } from './bot-group-runtime'
 import { readBotGroupMemberSessionDiagnostics } from './bot-group-session-diagnostics'
 
@@ -56,6 +63,14 @@ export async function inspectBotGroupRotationTargets(
   if (selected.length === 0) {
     throw new BotFailureError('groupBotGone')
   }
+  const roleWorktreeRepo = findLocalGitRepoForProjectConfig(groups.runtime, room.projectConfig)
+  const effectiveBaseBranch = roleWorktreeRepo
+    ? await resolveEffectiveRepoBaseBranch(
+        roleWorktreeRepo.path,
+        roleWorktreeRepo,
+        room.projectConfig
+      )
+    : resolveConfiguredBaseBranch(room.projectConfig)
   return Promise.all(
     selected.map(async (member) => {
       const bot = bots.find((entry) => entry.id === member.botId)
@@ -82,11 +97,31 @@ export async function inspectBotGroupRotationTargets(
         { runtimeOverride: nextOverride },
         bot
       )
+      const roleInfo =
+        room.projectConfig?.isolationMode === 'role-worktree' && member.roleKind === 'coder'
+          ? resolveRoleWorktreeInfo(member)
+          : null
+      const divergence = roleInfo
+        ? await inspectWorktreeDivergence({
+            worktreePath: roleInfo.worktreePath,
+            baseBranch: effectiveBaseBranch
+          })
+        : null
       return {
         botId: member.botId,
         botName: bot.name,
         sessionId: member.sessionId,
         ...(member.roleKind ? { roleKind: member.roleKind } : {}),
+        ...(member.roleBranch ? { roleBranch: member.roleBranch } : {}),
+        ...(member.roleWorktreeWorkspaceId
+          ? { roleWorktreeWorkspaceId: member.roleWorktreeWorkspaceId }
+          : {}),
+        ...(divergence?.exists
+          ? {
+              unmergedCommitCount: divergence.aheadCount,
+              dirtyFileCount: divergence.dirtyFileCount
+            }
+          : {}),
         previousAgent: previousRuntime.activeAgent,
         nextAgent: nextRuntime.activeAgent,
         ...(previousRuntime.activeModel ? { previousModel: previousRuntime.activeModel } : {}),

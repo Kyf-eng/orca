@@ -398,4 +398,150 @@ describe('bot-group-project-targets & migrated transcript link contexts', () => 
       { sessionId: 's-fe-phase-1', agent: 'claude', operationIds: ['op-1'] }
     ])
   })
+
+  it('resolves active and archived coder sessions in role-worktree mode to their dedicated managed role worktrees while keeping coordinator/reviewer on main checkout', () => {
+    const pmBot = makeTestBot('pm')
+    const reviewerBot = makeTestBot('rev')
+    const feRoleWorktree = makeWorktree({
+      id: 'orca::/orca-worktrees/orca-fe',
+      repoId: 'orca',
+      path: '/orca-worktrees/orca-fe',
+      displayName: 'orca-fe',
+      branch: 'orca/group-1/fe',
+      isMainWorktree: false,
+      hostId: 'local'
+    })
+    const fePhase1Worktree = makeWorktree({
+      id: 'orca::/orca-worktrees/orca-fe-phase1',
+      repoId: 'orca',
+      path: '/orca-worktrees/orca-fe-phase1',
+      displayName: 'orca-fe-phase1',
+      branch: 'orca/group-1/fe-p1',
+      isMainWorktree: false,
+      hostId: 'local'
+    })
+
+    const fePhase0Worktree = makeWorktree({
+      id: 'orca::/orca-worktrees/orca-fe-phase0',
+      repoId: 'orca',
+      path: '/orca-worktrees/orca-fe-phase0',
+      displayName: 'orca-fe-phase0',
+      branch: 'orca/group-1/fe-p0',
+      isMainWorktree: false,
+      hostId: 'local'
+    })
+
+    act(() => {
+      useAppStore.setState({
+        repos: [gitRepo],
+        worktreesByRepo: {
+          orca: [mainWorktree, feRoleWorktree, fePhase1Worktree, fePhase0Worktree]
+        },
+        folderWorkspaces: [
+          botHomeFolder,
+          makeFolderWorkspace({
+            id: 'fw-pm',
+            projectGroupId: 'bots',
+            name: 'pm',
+            folderPath: '/Users/dev/.orca/bots/pm'
+          }),
+          makeFolderWorkspace({
+            id: 'fw-rev',
+            projectGroupId: 'bots',
+            name: 'rev',
+            folderPath: '/Users/dev/.orca/bots/rev'
+          }),
+          groupHomeFolder
+        ]
+      })
+    })
+
+    const roleWorktreeGroup: BotGroup = {
+      ...migratedGroup,
+      members: [
+        { botId: 'pm', sessionId: 's-pm-2', roleKind: 'coordinator' },
+        {
+          botId: 'fe',
+          sessionId: 's-fe-2',
+          roleKind: 'coder',
+          roleBranch: 'orca/group-1/fe',
+          roleWorktreeWorkspaceId: worktreeWorkspaceKey(feRoleWorktree.id),
+          archivedSessions: [
+            {
+              sessionId: 's-fe-1',
+              phase: 1,
+              agent: 'claude',
+              roleBranch: 'orca/group-1/fe-p1',
+              roleWorktreeWorkspaceId: worktreeWorkspaceKey(fePhase1Worktree.id),
+              archivedAt: 100
+            }
+          ]
+        },
+        { botId: 'rev', sessionId: 's-rev-2', roleKind: 'reviewer' }
+      ],
+      formerSessionIds: ['s-fe-legacy', 's-fe-0', 's-fe-1']
+    }
+
+    const memberSessions = buildBotGroupRoomMemberSessions(roleWorktreeGroup, [
+      {
+        turns: [
+          {
+            operationId: 'op-legacy-fe',
+            botId: 'fe',
+            botName: 'fe',
+            avatar: null,
+            agent: 'claude',
+            sessionId: 's-fe-legacy'
+          }
+        ]
+      },
+      {
+        turns: [],
+        rotation: {
+          kind: 'session_rotated',
+          botId: 'fe',
+          botName: 'fe',
+          phase: 1,
+          handoffCardId: 'hc-0',
+          handoffMarkdown: '',
+          previousSessionId: 's-fe-0',
+          nextSessionId: 's-fe-1',
+          previousAgent: 'claude',
+          nextAgent: 'claude',
+          roleWorktreeWorkspaceId: worktreeWorkspaceKey(fePhase0Worktree.id),
+          roleBranch: 'orca/group-1/fe-p0'
+        }
+      }
+    ])
+    const { result } = renderHook(() =>
+      useBotGroupFileContexts(
+        [pmBot, bots[0]!, reviewerBot],
+        roleWorktreeGroup,
+        'tab-room-worktrees',
+        memberSessions
+      )
+    )
+
+    expect(result.current.get(roleWorktreeGroup.id)?.fileLinkContext.pathBase).toBe(
+      '/projects/orca'
+    )
+    expect(result.current.get('s-pm-2')?.runtimeContext.worktreePath).toBe('/projects/orca')
+    expect(result.current.get('s-rev-2')?.runtimeContext.worktreePath).toBe('/projects/orca')
+    expect(result.current.get('s-fe-2')?.fileLinkContext.pathBase).toBe('/orca-worktrees/orca-fe')
+    expect(result.current.get('s-fe-2')?.runtimeContext.worktreeId).toBe(
+      'orca::/orca-worktrees/orca-fe'
+    )
+    expect(result.current.get('s-fe-1')?.fileLinkContext.pathBase).toBe(
+      '/orca-worktrees/orca-fe-phase1'
+    )
+    expect(result.current.get('s-fe-0')?.fileLinkContext.pathBase).toBe(
+      '/orca-worktrees/orca-fe-phase0'
+    )
+    expect(result.current.get('s-fe-1')?.runtimeContext.worktreeId).toBe(
+      'orca::/orca-worktrees/orca-fe-phase1'
+    )
+    expect(result.current.get('s-fe-legacy')?.runtimeContext.worktreePath).toBe(
+      '/Users/dev/.orca/bots/fe'
+    )
+  })
 })

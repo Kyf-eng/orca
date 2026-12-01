@@ -5,11 +5,19 @@ import { dirname } from 'node:path'
 import {
   BotGroupHandoffCardSchema,
   type BotGroupHandoffCard,
+  type BotGroupRoleBranchRecord,
   type BotGroupSquadTemplate,
   type BotGroupSquadTemplateSaveInput
 } from '../../shared/bots/bot-group'
 import { hardenSqliteDatabaseFiles } from '../sqlite/harden-database-files'
 import SyncDatabase from '../sqlite/sync-database'
+import {
+  deleteBotGroupRoleBranchRecord,
+  deleteBotGroupRoleBranchRecordsForGroup,
+  getBotGroupRoleBranchRecord,
+  listBotGroupRoleBranchRecords,
+  saveBotGroupRoleBranchRecord
+} from './bot-group-role-branches-store'
 import {
   deleteBotGroupSquadTemplate,
   listBotGroupSquadTemplates,
@@ -33,6 +41,14 @@ const BOT_GROUP_META_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS bot_group_handoff_cards_room
     ON bot_group_handoff_cards(group_id, thread_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS bot_group_role_branches (
+    group_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL DEFAULT '',
+    bot_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    record TEXT NOT NULL,
+    PRIMARY KEY (group_id, thread_id, bot_id)
+  );
 `
 
 export class BotGroupMetaStore {
@@ -145,6 +161,30 @@ export class BotGroupMetaStore {
 
   deleteGroupHandoffCards(groupId: string): void {
     this.db.prepare('DELETE FROM bot_group_handoff_cards WHERE group_id = ?').run(groupId)
+  }
+
+  saveRoleBranchRecord(record: BotGroupRoleBranchRecord): BotGroupRoleBranchRecord {
+    return saveBotGroupRoleBranchRecord(this.db, record)
+  }
+
+  getRoleBranchRecord(
+    groupId: string,
+    threadId: string | undefined,
+    botId: string
+  ): BotGroupRoleBranchRecord | null {
+    return getBotGroupRoleBranchRecord(this.db, groupId, threadId, botId)
+  }
+
+  listRoleBranchRecords(groupId: string, threadId?: string): BotGroupRoleBranchRecord[] {
+    return listBotGroupRoleBranchRecords(this.db, groupId, threadId)
+  }
+
+  deleteRoleBranchRecord(groupId: string, threadId: string | undefined, botId: string): void {
+    deleteBotGroupRoleBranchRecord(this.db, groupId, threadId, botId)
+  }
+
+  deleteGroupRoleBranchRecords(groupId: string): void {
+    deleteBotGroupRoleBranchRecordsForGroup(this.db, groupId)
   }
 
   shrinkMemory(): void {

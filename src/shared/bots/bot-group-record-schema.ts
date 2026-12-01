@@ -16,6 +16,7 @@ export {
   BotGroupProjectConfigSchema,
   BotGroupRoleKindSchema,
   normalizeBotGroupProjectWorkspaceKey,
+  resolveBotGroupMergePolicy,
   type BotGroupInitProjectGitInput,
   type BotGroupInitProjectGitResult,
   type BotGroupIsolationMode,
@@ -25,6 +26,32 @@ export {
   type BotGroupRoleKind
 } from './bot-group-project-schema'
 export {
+  BOT_GROUP_REVIEW_APPROVED_TAG,
+  BOT_GROUP_REVIEW_CHANGES_REQUESTED_TAG,
+  BotGroupBranchMergedEventSchema,
+  BotGroupMergeConflictEventSchema,
+  BotGroupMergeEventSchema,
+  BotGroupMergeRoleBranch,
+  BotGroupRequestReview,
+  BotGroupRoleBranchesQuery,
+  BotGroupRoleBranchRecordSchema,
+  BotGroupRoleBranchStateSchema,
+  BotGroupRoleBranchStatusSchema,
+  parseBotGroupReviewVerdict,
+  type BotGroupBranchMergedEvent,
+  type BotGroupMergeConflictEvent,
+  type BotGroupMergeEvent,
+  type BotGroupMergeRoleBranchInput,
+  type BotGroupMergeRoleBranchResult,
+  type BotGroupRequestReviewInput,
+  type BotGroupRequestReviewResult,
+  type BotGroupRoleBranchesQueryInput,
+  type BotGroupRoleBranchesQueryResult,
+  type BotGroupRoleBranchRecord,
+  type BotGroupRoleBranchState,
+  type BotGroupRoleBranchStatus
+} from './bot-group-merge-schema'
+export {
   BotAgentSchema,
   BotGroupArchivedSessionSchema,
   BotGroupHandoffCardSchema,
@@ -33,6 +60,7 @@ export {
   BotGroupRotatedMemberSummarySchema,
   BotGroupRotationEventSchema,
   BotGroupRotationModeSchema,
+  BotGroupRotationTargetMemberSchema,
   BotGroupRuntimeOverrideInputSchema,
   BotGroupSessionRotatedEventSchema,
   resolveBotGroupCurrentPhase,
@@ -75,12 +103,25 @@ export const BotGroupReplyMode = lazyZodSchema(() =>
   ])
 )
 
+const RoleWorktreeWorkspaceIdSchema = lazyZodSchema(() =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .refine(
+      (value) => value.startsWith('worktree:') && value.length > 'worktree:'.length,
+      'Expected canonical worktree:<id> workspace key'
+    )
+)
+
 /** A member's lifetime is its session: a bot that rejoins or rotates gets a new one. */
 export const BotGroupMemberSchema = lazyZodSchema(() =>
   z.object({
     botId: z.string().min(1),
     sessionId: z.string().min(1),
     roleKind: BotGroupRoleKindSchema.optional(),
+    roleWorktreeWorkspaceId: RoleWorktreeWorkspaceIdSchema.optional().catch(undefined),
+    roleBranch: z.string().min(1).optional().catch(undefined),
     runtimeOverride: BotGroupMemberRuntimeOverrideSchema.optional().catch(undefined),
     currentHandoffCardId: z.string().min(1).optional(),
     archivedSessions: z.array(BotGroupArchivedSessionSchema).optional().catch(undefined),

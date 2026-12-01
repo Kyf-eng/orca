@@ -18,6 +18,7 @@ import {
 import { getRepoIdFromWorktreeId, getRepoMainWorktreeId } from '../../shared/worktree/id'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { normalizeBotWorkingDirectory, type BotSessionTarget } from './bot-chat-session'
+import { runBotGroupGit } from './bot-group-git-exec'
 import {
   assertLocalProjectFolderWorkspace,
   assertLocalProjectRepoAndWorktree,
@@ -25,6 +26,24 @@ import {
 } from './bot-group-project-guards'
 
 export { assertLocalProjectFolderWorkspace, assertNotManagedBotHomeTarget }
+
+export function normalizeMergePolicyForRoster(
+  projectConfig: BotGroupProjectConfig | undefined,
+  hasReviewer: boolean
+): BotGroupProjectConfig | undefined {
+  if (!projectConfig || hasReviewer || projectConfig.mergePolicy !== 'auto-after-review') {
+    return projectConfig
+  }
+  return { ...projectConfig, mergePolicy: 'manual-confirm' }
+}
+
+export function withValidGroupMergePolicy(group: BotGroup): BotGroup {
+  const normalized = normalizeMergePolicyForRoster(
+    group.projectConfig,
+    group.members.some((entry) => entry.roleKind === 'reviewer')
+  )
+  return normalized === group.projectConfig ? group : { ...group, projectConfig: normalized }
+}
 
 export type ResolvedBotGroupProjectTarget = {
   projectConfig: BotGroupProjectConfig
@@ -85,7 +104,14 @@ export async function resolveBotGroupProjectTarget(
     throw new Error(`Invalid project workspace key: ${input.targetWorkspaceId}`)
   }
 
-  const mergePolicy = 'mergePolicy' in input ? input.mergePolicy : previous?.mergePolicy
+  const mergePolicy =
+    'mergePolicy' in input && input.mergePolicy !== undefined
+      ? input.mergePolicy
+      : previous?.mergePolicy
+  const verifyCommand =
+    'verifyCommand' in input && input.verifyCommand !== undefined
+      ? input.verifyCommand?.trim() || undefined
+      : previous?.verifyCommand
   const currentPhase = 'currentPhase' in input ? input.currentPhase : previous?.currentPhase
 
   if (scope.type === 'folder') {
@@ -108,6 +134,7 @@ export async function resolveBotGroupProjectTarget(
         targetWorkspaceId,
         isolationMode: 'shared-serialized',
         ...(mergePolicy ? { mergePolicy } : {}),
+        ...(verifyCommand ? { verifyCommand } : {}),
         ...(currentPhase ? { currentPhase } : {})
       },
       sessionTarget: { worktree: `id:${targetWorkspaceId}`, workingDirectory: rootPath }
@@ -122,13 +149,24 @@ export async function resolveBotGroupProjectTarget(
   const plainFolderRepo = resolved.repo ? isFolderRepo(resolved.repo) : false
   const isolationMode = plainFolderRepo
     ? 'shared-serialized'
-    : (input.isolationMode ?? 'role-worktree')
+    : (input.isolationMode ?? previous?.isolationMode ?? 'role-worktree')
   const repoId = input.repoId ?? resolved.repo?.id
   const rawBaseBranch =
     input.baseBranch ??
+    previous?.baseBranch ??
     resolved.repo?.worktreeBaseRef?.replace(/^refs\/heads\//, '') ??
     resolved.branch?.replace(/^refs\/heads\//, '')
-  const baseBranch = rawBaseBranch?.trim() ? rawBaseBranch.trim() : undefined
+  let baseBranch = rawBaseBranch?.trim() ? rawBaseBranch.trim() : undefined
+  if (!baseBranch && !plainFolderRepo) {
+    const headBranch = await runBotGroupGit(
+      rootPath,
+      ['symbolic-ref', '--quiet', '--short', 'HEAD'],
+      10_000
+    )
+    if (headBranch.ok && headBranch.stdout.trim()) {
+      baseBranch = headBranch.stdout.trim()
+    }
+  }
   const targetWorkspaceId = worktreeWorkspaceKey(resolved.worktreeId)
 
   return {
@@ -138,6 +176,7 @@ export async function resolveBotGroupProjectTarget(
       ...(baseBranch ? { baseBranch } : {}),
       isolationMode,
       ...(mergePolicy ? { mergePolicy } : {}),
+      ...(verifyCommand ? { verifyCommand } : {}),
       ...(currentPhase ? { currentPhase } : {})
     },
     sessionTarget: { worktree: `id:${targetWorkspaceId}`, workingDirectory: rootPath }
@@ -149,11 +188,13 @@ export async function planBotGroupProjectUpdate(
   previous: BotGroup,
   bots: readonly Bot[],
   projectInput: BotGroupProjectBindingInput | null | undefined,
+  memberRoles: Record<string, BotGroupRoleKind> | undefined,
   hasExplicitSessionTarget: boolean
 ): Promise<{
   nextProjectConfig: BotGroupProjectConfig | undefined
   resolvedSessionTarget: BotSessionTarget | undefined
   targetChanged: boolean
+  retargetedBotIds: Set<string>
   botsToStart: Bot[]
 }> {
   let nextProjectConfig: BotGroupProjectConfig | undefined
@@ -161,10 +202,14 @@ export async function planBotGroupProjectUpdate(
   if (projectInput === null) {
     nextProjectConfig = undefined
   } else if (projectInput !== undefined) {
+    const sameTarget =
+      previous.projectConfig !== undefined &&
+      normalizeBotGroupProjectWorkspaceKey(projectInput.targetWorkspaceId) ===
+        previous.projectConfig.targetWorkspaceId
     const resolved = await resolveBotGroupProjectTarget(
       runtime,
       projectInput,
-      previous.projectConfig
+      sameTarget ? previous.projectConfig : undefined
     )
     nextProjectConfig = resolved.projectConfig
     resolvedSessionTarget = resolved.sessionTarget
@@ -174,10 +219,28 @@ export async function planBotGroupProjectUpdate(
 
   const targetChanged =
     (previous.projectConfig?.targetWorkspaceId ?? null) !==
-    (nextProjectConfig?.targetWorkspaceId ?? null)
+      (nextProjectConfig?.targetWorkspaceId ?? null) ||
+    (previous.projectConfig?.isolationMode ?? null) !==
+      (nextProjectConfig?.isolationMode ?? null) ||
+    (previous.projectConfig?.baseBranch ?? null) !== (nextProjectConfig?.baseBranch ?? null)
+
+  const retargetedBotIds = new Set<string>()
+  if (!targetChanged && nextProjectConfig?.isolationMode === 'role-worktree' && memberRoles) {
+    for (const existing of previous.members) {
+      const nextRole = memberRoles[existing.botId]
+      if ((existing.roleKind === 'coder') !== (nextRole === 'coder')) {
+        retargetedBotIds.add(existing.botId)
+      }
+    }
+  }
+
   const botsToStart = targetChanged
     ? [...bots]
-    : bots.filter((bot) => !previous.members.some((member) => member.botId === bot.id))
+    : bots.filter(
+        (bot) =>
+          retargetedBotIds.has(bot.id) ||
+          !previous.members.some((member) => member.botId === bot.id)
+      )
 
   if (
     botsToStart.length > 0 &&
@@ -188,7 +251,13 @@ export async function planBotGroupProjectUpdate(
     resolvedSessionTarget = (await resolveBotGroupProjectTarget(runtime, nextProjectConfig))
       .sessionTarget
   }
-  return { nextProjectConfig, resolvedSessionTarget, targetChanged, botsToStart }
+  return {
+    nextProjectConfig,
+    resolvedSessionTarget,
+    targetChanged,
+    retargetedBotIds,
+    botsToStart
+  }
 }
 
 export function mergeBotGroupRoster(
@@ -196,20 +265,31 @@ export function mergeBotGroupRoster(
   room: readonly BotGroupMember[],
   fresh: readonly BotGroupMember[],
   memberRoles: Record<string, BotGroupRoleKind> | undefined,
-  targetChanged: boolean
+  targetChanged: boolean,
+  retargetedBotIds: ReadonlySet<string> = new Set(),
+  isolationMode?: BotGroupProjectConfig['isolationMode']
 ): BotGroupMember[] {
   return bots.flatMap((bot) => {
     const existing = room.find((member) => member.botId === bot.id)
     const started = fresh.find((member) => member.botId === bot.id)
-    const chosen = targetChanged ? started : (existing ?? started)
+    const replaceSession = targetChanged || retargetedBotIds.has(bot.id)
+    const chosen = replaceSession ? started : (existing ?? started)
     if (!chosen) {
       return []
     }
     const roleKind = memberRoles ? memberRoles[chosen.botId] : existing?.roleKind
+    const keepRoleWorktree = isolationMode === 'role-worktree' && roleKind === 'coder'
+    const roleWorktreeWorkspaceId = keepRoleWorktree
+      ? (chosen.roleWorktreeWorkspaceId ??
+        (!replaceSession ? existing?.roleWorktreeWorkspaceId : undefined))
+      : undefined
+    const roleBranch = keepRoleWorktree
+      ? (chosen.roleBranch ?? (!replaceSession ? existing?.roleBranch : undefined))
+      : undefined
     const runtimeOverride = chosen.runtimeOverride ?? existing?.runtimeOverride
     const currentHandoffCardId = chosen.currentHandoffCardId ?? existing?.currentHandoffCardId
     const archivedSessions = chosen.archivedSessions ?? existing?.archivedSessions
-    const keepStop = targetChanged || existing !== undefined
+    const keepStop = replaceSession || existing !== undefined
     const stoppedThroughSequence = keepStop
       ? (chosen.stoppedThroughSequence ?? existing?.stoppedThroughSequence)
       : undefined
@@ -218,6 +298,8 @@ export function mergeBotGroupRoster(
         botId: chosen.botId,
         sessionId: chosen.sessionId,
         ...(roleKind ? { roleKind } : {}),
+        ...(roleWorktreeWorkspaceId ? { roleWorktreeWorkspaceId } : {}),
+        ...(roleBranch ? { roleBranch } : {}),
         ...(runtimeOverride ? { runtimeOverride } : {}),
         ...(currentHandoffCardId ? { currentHandoffCardId } : {}),
         ...(archivedSessions?.length ? { archivedSessions } : {}),

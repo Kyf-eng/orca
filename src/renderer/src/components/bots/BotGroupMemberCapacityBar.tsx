@@ -213,7 +213,9 @@ function BotGroupMemberChip({
                   openBotGroupArchivedSession(group, archived.sessionId, {
                     botId: member.botId,
                     agent: archived.agent,
-                    bots
+                    bots,
+                    roleWorktreeWorkspaceId:
+                      archived.roleWorktreeWorkspaceId ?? member.roleWorktreeWorkspaceId
                   })
                 }
               >

@@ -24,6 +24,7 @@ import {
   BotGroupProjectPicker,
   BotGroupSquadTemplateBar
 } from './BotGroupProjectPickerSection'
+import { BotGroupMergePolicySection } from './BotGroupMergePolicySection'
 import { suggestGroupName } from './bot-group-members-dialog-save'
 import { useBotGroupMembersDialogForm } from './use-bot-group-members-dialog-form'
 import { useBotGroupDelete } from './use-bot-group-delete'
@@ -169,6 +170,16 @@ export function BotGroupMembersDialog({
                 form.setNonGitChoice('shared-serialized')
                 void form.save('shared-serialized')
               }}
+            />
+          ) : null}
+          {form.usesRoleWorktrees ? (
+            <BotGroupMergePolicySection
+              mergePolicy={form.mergePolicy}
+              onMergePolicyChange={form.setMergePolicy}
+              verifyCommand={form.verifyCommand}
+              onVerifyCommandChange={form.setVerifyCommand}
+              hasReviewer={form.hasReviewer}
+              disabled={form.saving}
             />
           ) : null}
         </div>

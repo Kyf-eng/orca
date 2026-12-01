@@ -9,6 +9,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { requireStructuredHost } from './bot-chat-session'
 import { runtimeBotGroups } from './bot-group-runtime'
 import { handOffGroupMentions } from './bot-group-mention-handoffs'
+import { handleRoleWorktreeTurnSettled } from './bot-group-review-pipeline'
 
 /** A member's turn `turnId` ended: if it finished with a reply, that reply is the room's newest
  *  post, unless a post saved after the turn ended is newer. */
@@ -56,16 +57,29 @@ export async function noteBotGroupMemberReply(
       candidate === turn ? { ...candidate, reply: finished?.text ?? null } : candidate
     )
   })
-  if (!finished) {
-    return
+  if (finished) {
+    const kept = groups.store.setLatest(
+      owner.group.id,
+      { authorName: turn.botName, text: finished.text, at: finished.completedAt ?? endedAt },
+      { after, reply }
+    )
+    if (kept) {
+      groups.changed(owner.group.id)
+    }
+    await handOffGroupMentions(groups, message, turn, {
+      full: finished.full,
+      saved: finished.text
+    })
   }
-  const kept = groups.store.setLatest(
-    owner.group.id,
-    { authorName: turn.botName, text: finished.text, at: finished.completedAt ?? endedAt },
-    { after, reply }
-  )
-  if (kept) {
-    groups.changed(owner.group.id)
+  if (ended?.completed) {
+    await handleRoleWorktreeTurnSettled(groups, {
+      groupId: owner.group.id,
+      threadId: message.threadId,
+      message,
+      turn,
+      replyText: finished?.full ?? ''
+    }).catch((error: unknown) =>
+      console.warn('[bot-groups] role worktree review/merge pipeline failed', error)
+    )
   }
-  await handOffGroupMentions(groups, message, turn, { full: finished.full, saved: finished.text })
 }

@@ -12,6 +12,11 @@ import {
   BotGroupRoleKindSchema
 } from './bot-group-project-schema'
 import {
+  BotGroupMergeRoleBranch,
+  BotGroupRequestReview,
+  BotGroupRoleBranchesQuery
+} from './bot-group-merge-schema'
+import {
   BotGroupCapacityQuery,
   BotGroupListHandoffCards,
   BotGroupPrepareRotation,
@@ -24,7 +29,10 @@ export {
   BotGroupCapacityQuery,
   BotGroupInitProjectGit,
   BotGroupListHandoffCards,
+  BotGroupMergeRoleBranch,
   BotGroupPrepareRotation,
+  BotGroupRequestReview,
+  BotGroupRoleBranchesQuery,
   BotGroupRotateSession,
   BotGroupSquadTemplateDelete,
   BotGroupSquadTemplateSave

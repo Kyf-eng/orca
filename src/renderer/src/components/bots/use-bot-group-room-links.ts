@@ -3,11 +3,44 @@ import type { LinkActionRequest } from '@/components/link-actions/link-action-re
 import type { CommentMarkdownLinkClickHandler } from '@/components/comment-markdown/comment-markdown-element-renderers'
 import { runtimeEnvironmentSupportsCapability } from '@/runtime/rpc/compatibility/runtime-capability-proof'
 import { AGENT_SESSION_STATUS_FEED_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/view/agent-session-attention-capabilities'
+import { normalizeBotGroupProjectWorkspaceKey } from '../../../../shared/bots/bot-group'
 import { routeNativeChatHref } from '../../../../shared/native-chat/file-access/native-chat-href-routing'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { NativeChatLinkContextResolver } from '../native-chat/pane/actions/native-chat-context-menu-target'
 import type { NativeChatFileLinkContext } from '../native-chat/links/actions/native-chat-file-link-context'
-import { selectBotGroupTurnFileContext } from './BotGroupTranscriptOwner'
+
+export function selectBotGroupTurnFileContext<T>(
+  fileContexts: ReadonlyMap<string, T | null>,
+  sessionId: string | null | undefined,
+  botId: string | null | undefined
+): T | null {
+  if (sessionId && fileContexts.has(sessionId)) {
+    return fileContexts.get(sessionId) ?? null
+  }
+  return (botId ? fileContexts.get(botId) : undefined) ?? null
+}
+
+export function collectExternalWorkspaceIds(
+  sessionDirectoryKey: string,
+  memberSessions: readonly { workspaceId?: string; persistedWorkspaceId?: string }[]
+): string[] {
+  const workspaceIds = new Set<string>()
+  for (const [, workspaceId] of parseSerializedStringRows(sessionDirectoryKey)) {
+    if (workspaceId) {
+      workspaceIds.add(normalizeBotGroupProjectWorkspaceKey(workspaceId))
+      workspaceIds.add(workspaceId)
+    }
+  }
+  for (const { workspaceId, persistedWorkspaceId } of memberSessions) {
+    for (const raw of [workspaceId, persistedWorkspaceId]) {
+      if (raw) {
+        workspaceIds.add(normalizeBotGroupProjectWorkspaceKey(raw))
+        workspaceIds.add(raw)
+      }
+    }
+  }
+  return [...workspaceIds].sort()
+}
 
 export function parseSerializedStringRows(serialized: string): (string | null)[][] {
   if (!serialized) {

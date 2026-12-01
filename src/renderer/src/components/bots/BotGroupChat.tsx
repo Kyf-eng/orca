@@ -1,10 +1,6 @@
 import { botTarget, callBotRpc } from '@/lib/bot-hosts'
 import { botGroupReplyDraft } from '../../../../shared/bots/bot-group-mentions'
-import {
-  BotGroupTranscriptOwner,
-  selectBotGroupTurnFileContext,
-  useBotGroupFileContexts
-} from './BotGroupTranscriptOwner'
+import * as transcriptOwner from './BotGroupTranscriptOwner'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,9 +13,9 @@ import { botGroupRoomLabel } from '@/lib/bot-group-room-label'
 import { useBotGroupTranscript } from './use-bot-group-transcript'
 import { useBotGroupRoomRead } from './use-bot-group-room-read'
 import {
-  botGroupOwnerMessageBlocks,
   botGroupRoom,
   findBotGroupRoom,
+  isBotGroupMergeEventMessage,
   isBotGroupRotationMessage,
   type BotGroupMessage
 } from '../../../../shared/bots/bot-group'
@@ -41,14 +37,17 @@ import { BotGroupSessionReader, type BotGroupSession } from './BotGroupSessionRe
 import { BotGroupTurn } from './BotGroupTurn'
 import { BotGroupRemoteAsk } from './BotGroupRemoteAsk'
 import { BotGroupTranscriptRows, useBotGroupTranscriptRows } from './bot-group-transcript-rows'
-import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
 import { BotGroupApprovalDock } from './BotGroupApprovalDock'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
+import { BotGroupMergeDivider } from './BotGroupMergeDivider'
+import { BotGroupMergeGateList } from './BotGroupMergeGateCard'
 import { BotGroupRotationDivider } from './BotGroupRotationDivider'
 import {
+  buildBotGroupOwnerRows,
   buildBotGroupRoomMemberSessions,
   buildBotGroupRoomSessionReaders
 } from './bot-group-room-sessions'
+import { useBotGroupRoleBranches } from './use-bot-group-role-branches'
 import {
   readNativeChatDraftCache,
   writeNativeChatDraftCache
@@ -119,7 +118,7 @@ export function BotGroupChat({
     () => buildBotGroupRoomMemberSessions(group, messages, sessionLocations),
     [group, messages, sessionLocations]
   )
-  const fileContexts = useBotGroupFileContexts(bots, group, tabId, memberSessions)
+  const fileContexts = transcriptOwner.useBotGroupFileContexts(bots, group, tabId, memberSessions)
   const roomContext = (group && fileContexts.get(group.id)) ?? null
   useBotGroupRoomRead(group?.folderWorkspaceId, isVisible)
   const readers = useMemo(
@@ -138,29 +137,7 @@ export function BotGroupChat({
   const working =
     group?.members.some((member) => sessions.get(member.sessionId)?.isWorking) ?? false
   const [rows] = useState(() => new BotGroupTranscriptRows())
-  const ownerRows = useMemo(
-    () =>
-      new Map(
-        messages.flatMap((message): [string, NativeChatMessage][] =>
-          message.author.kind === 'owner'
-            ? [
-                [
-                  message.id,
-                  {
-                    id: message.id,
-                    role: 'user',
-                    blocks: botGroupOwnerMessageBlocks(message),
-                    timestamp: message.createdAt,
-                    source: 'transcript',
-                    ...(message.automationRun ? { automationRun: message.automationRun } : {})
-                  }
-                ]
-              ]
-            : []
-        )
-      ),
-    [messages]
-  )
+  const ownerRows = useMemo(() => buildBotGroupOwnerRows(messages), [messages])
   const ownerRowList = useMemo(() => [...ownerRows.values()], [ownerRows])
   useBotGroupTranscriptRows(rows, 'room', ownerRowList)
   const follow = useBotTranscriptFollow({
@@ -175,6 +152,16 @@ export function BotGroupChat({
     ),
     isWorking: working,
     isVisible
+  })
+  const roleBranches = useBotGroupRoleBranches({
+    group,
+    threadId,
+    onGroupUpdated: (saved) => apply({ kind: 'group', group: botGroupRoom(saved, threadId) }),
+    onTimelineMessage: (message) => {
+      apply({ kind: 'sent', message })
+      refresh()
+      follow.jumpToLatest()
+    }
   })
   const roomLinkContext = roomContext?.fileLinkContext ?? null
   const linkContextFor = useBotGroupLinkContextFor(fileContexts, roomLinkContext)
@@ -263,12 +250,14 @@ export function BotGroupChat({
             threadId={threadId}
             sessions={sessions}
             messages={messages}
+            roleBranches={roleBranches}
             onGroupUpdated={(saved) =>
               apply({ kind: 'group', group: botGroupRoom(saved, threadId) })
             }
             onRotated={(result) => {
               apply({ kind: 'sent', message: result.message })
               refresh()
+              roleBranches.refresh()
               jumpToLatest()
             }}
           />
@@ -294,7 +283,7 @@ export function BotGroupChat({
             onJump={follow.jumpToLatest}
             overlays={<NativeChatSurfaceFindBar surface={surface} isVisible={isVisible} />}
           >
-            <BotGroupTranscriptOwner
+            <transcriptOwner.BotGroupTranscriptOwner
               context={roomContext}
               sessionId={null}
               tabId={tabId}
@@ -326,7 +315,9 @@ export function BotGroupChat({
                 ) : (
                   messages.map((message) => (
                     <div key={message.id} className="space-y-5">
-                      {isBotGroupRotationMessage(message) && message.rotation ? (
+                      {isBotGroupMergeEventMessage(message) && message.mergeEvent ? (
+                        <BotGroupMergeDivider group={data.group} event={message.mergeEvent} />
+                      ) : isBotGroupRotationMessage(message) && message.rotation ? (
                         <BotGroupRotationDivider
                           group={data.group}
                           event={message.rotation}
@@ -350,7 +341,7 @@ export function BotGroupChat({
                           turn={turn}
                           tabId={tabId}
                           isVisible={isVisible}
-                          files={selectBotGroupTurnFileContext(
+                          files={transcriptOwner.selectBotGroupTurnFileContext(
                             fileContexts,
                             turn.sessionId,
                             turn.botId
@@ -369,8 +360,11 @@ export function BotGroupChat({
                     </div>
                   ))
                 )}
+                {group ? (
+                  <BotGroupMergeGateList group={group} bots={bots} controller={roleBranches} />
+                ) : null}
               </NativeChatTranscriptColumn>
-            </BotGroupTranscriptOwner>
+            </transcriptOwner.BotGroupTranscriptOwner>
           </NativeChatTranscriptViewport>
         </NativeChatMentionNamesContext.Provider>
         {group ? <BotGroupApprovalDock group={group} sessions={sessions} /> : null}

@@ -9,20 +9,27 @@ import { isQuietBotResult, quietBotResultText } from '../bot-quiet-result'
 import { AutomationRunMessageSchema } from '../automations/automation-run-message'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { BotGroupRemoteMemberSchema, StoredBotFailureSchema } from './bot-group-record-schema'
+import { BotGroupMergeEventSchema, type BotGroupMergeEvent } from './bot-group-merge-schema'
 import {
   BotGroupRotationEventSchema,
   type BotGroupRotationEvent
 } from './bot-group-rotation-schema'
 
 export {
+  BOT_GROUP_REVIEW_APPROVED_TAG,
+  BOT_GROUP_REVIEW_CHANGES_REQUESTED_TAG,
   BOT_GROUP_THREAD_TITLE_MAX_LENGTH,
   BotAgentSchema,
   BotGroupArchivedSessionSchema,
+  BotGroupBranchMergedEventSchema,
   BotGroupHandoffCardSchema,
   BotGroupIsolationModeSchema,
   BotGroupLatestSchema,
   BotGroupMemberRuntimeOverrideSchema,
+  BotGroupMergeConflictEventSchema,
+  BotGroupMergeEventSchema,
   BotGroupMergePolicySchema,
+  BotGroupMergeRoleBranch,
   BotGroupPeerScopeSchema,
   BotGroupPhaseStartedEventSchema,
   BotGroupProjectBindingInputSchema,
@@ -30,20 +37,29 @@ export {
   BotGroupRemoteBotsSchema,
   BotGroupRemoteMemberSchema,
   BotGroupReplyMode,
+  BotGroupRequestReview,
+  BotGroupRoleBranchesQuery,
+  BotGroupRoleBranchRecordSchema,
+  BotGroupRoleBranchStateSchema,
+  BotGroupRoleBranchStatusSchema,
   BotGroupRoleKindSchema,
   BotGroupRotatedMemberSummarySchema,
   BotGroupRotationEventSchema,
   BotGroupRotationModeSchema,
+  BotGroupRotationTargetMemberSchema,
   BotGroupRuntimeOverrideInputSchema,
   BotGroupSchema,
   BotGroupSessionRotatedEventSchema,
   BotGroupThreadName,
   LegacyBotGroupSchema,
   normalizeBotGroupProjectWorkspaceKey,
+  parseBotGroupReviewVerdict,
   resolveBotGroupCurrentPhase,
+  resolveBotGroupMergePolicy,
   type BotAgentRead,
   type BotGroup,
   type BotGroupArchivedSession,
+  type BotGroupBranchMergedEvent,
   type BotGroupCapacityQueryInput,
   type BotGroupCapacityQueryResult,
   type BotGroupHandoffCard,
@@ -55,7 +71,11 @@ export {
   type BotGroupListHandoffCardsResult,
   type BotGroupMember,
   type BotGroupMemberRuntimeOverride,
+  type BotGroupMergeConflictEvent,
+  type BotGroupMergeEvent,
   type BotGroupMergePolicy,
+  type BotGroupMergeRoleBranchInput,
+  type BotGroupMergeRoleBranchResult,
   type BotGroupPeerScope,
   type BotGroupPhaseStartedEvent,
   type BotGroupPrepareRotationInput,
@@ -63,6 +83,13 @@ export {
   type BotGroupProjectBindingInput,
   type BotGroupProjectConfig,
   type BotGroupRemoteMember,
+  type BotGroupRequestReviewInput,
+  type BotGroupRequestReviewResult,
+  type BotGroupRoleBranchesQueryInput,
+  type BotGroupRoleBranchesQueryResult,
+  type BotGroupRoleBranchRecord,
+  type BotGroupRoleBranchState,
+  type BotGroupRoleBranchStatus,
   type BotGroupRoleKind,
   type BotGroupRotatedMemberSummary,
   type BotGroupRotateSessionInput,
@@ -206,6 +233,8 @@ export const BotGroupMessageSchema = lazyZodSchema(() =>
     turns: z.array(BotGroupTurnSchema),
     /** Timeline divider event when a member session or whole-room milestone phase rotated here. */
     rotation: BotGroupRotationEventSchema.optional().catch(undefined),
+    /** Timeline divider event when a coder role branch merged or hit a merge conflict here. */
+    mergeEvent: BotGroupMergeEventSchema.optional().catch(undefined),
     /** The post's questions to remote members; older or unreadable ones are dropped, never the post. */
     remoteAsks: z.array(BotGroupRemoteAskSchema).optional().catch(undefined)
   })
@@ -222,13 +251,19 @@ export function isBotGroupRotationMessage(
   return message.rotation !== undefined
 }
 
+export function isBotGroupMergeEventMessage(
+  message: Pick<BotGroupMessage, 'mergeEvent'>
+): message is BotGroupMessage & { mergeEvent: BotGroupMergeEvent } {
+  return message.mergeEvent !== undefined
+}
+
 /** Whether a line starts a request of its own: a person's post, an item change made outside the
- *  room, or a worker report that landed after a Stop. Rotation dividers never start requests. */
+ *  room, or a worker report that landed after a Stop. System dividers never start requests. */
 export function startsBotGroupRequest(
   message: Pick<BotGroupMessage, 'author' | 'fromItems' | 'fromReports'> &
-    Partial<Pick<BotGroupMessage, 'rotation'>>
+    Partial<Pick<BotGroupMessage, 'rotation' | 'mergeEvent'>>
 ): boolean {
-  if (message.rotation !== undefined) {
+  if (message.rotation !== undefined || message.mergeEvent !== undefined) {
     return false
   }
   return (

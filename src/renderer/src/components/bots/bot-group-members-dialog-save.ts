@@ -3,13 +3,11 @@ import { translate } from '@/i18n/i18n'
 import { openBotGroup } from '@/lib/bot-group-catalog'
 import { refreshBotGroups } from '@/lib/bot-group-list'
 import { callBotGroupRpc } from '@/lib/bot-group-rpc'
-import { botHostTarget, botRefKey, callBotRpc } from '@/lib/bot-hosts'
-import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
-import { useAppStore } from '@/store'
+import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot } from '../../../../shared/bot-types'
 import type {
   BotGroup,
-  BotGroupInitProjectGitResult,
+  BotGroupMergePolicy,
   BotGroupProjectBindingInput,
   BotGroupReplyMode,
   BotGroupRoleKind,
@@ -26,10 +24,15 @@ import {
 } from '../../../../shared/execution-host/execution-host'
 import { botErrorText } from './bot-presentation'
 import { remoteRoster } from './bot-group-members-dialog-roster'
+import {
+  buildInPlaceMergeSettingsConfig,
+  GIT_INIT_ABORTED,
+  resolveBotGroupProjectBindingInput
+} from './bot-group-project-binding-submit'
 import type { BotGroupProjectCandidate } from './bot-group-project-targets'
 import type { NonGitPlainFolderChoice } from './BotGroupProjectPickerSection'
 
-export const GIT_INIT_ABORTED = Symbol('git-init-aborted')
+export { GIT_INIT_ABORTED, resolveBotGroupProjectBindingInput }
 
 export function initialMemberRoles(group: BotGroup | undefined): Record<string, BotGroupRoleKind> {
   if (!group) {
@@ -125,54 +128,6 @@ export async function persistDefaultSquadTemplate(args: {
   }
 }
 
-export async function resolveBotGroupProjectBindingInput(
-  hostId: ExecutionHostId,
-  project: BotGroupProjectCandidate,
-  nonGitChoice: NonGitPlainFolderChoice | null,
-  setInitializingGit: (busy: boolean) => void,
-  setGitInitError: (err: string | null) => void
-): Promise<BotGroupProjectBindingInput> {
-  if (nonGitChoice === 'init-git' && project.folderWorkspaceId) {
-    setInitializingGit(true)
-    try {
-      const initialized = await callBotRpc<BotGroupInitProjectGitResult>(
-        { hostId },
-        'bots.groups.initProjectGit',
-        { folderWorkspaceId: project.folderWorkspaceId }
-      )
-      const runtimeEnvironmentId = runtimeTargetEnvironmentId(botHostTarget(hostId))
-      const state = useAppStore.getState()
-      await state.fetchRepos?.({ runtimeEnvironmentId }).catch(() => {})
-      await state.fetchWorktrees?.(initialized.repoId, { executionHostId: hostId }).catch(() => {})
-      await state.fetchFolderWorkspaces?.({ runtimeEnvironmentId }).catch(() => {})
-      return {
-        targetWorkspaceId: initialized.targetWorkspaceId,
-        repoId: initialized.repoId,
-        baseBranch: initialized.baseBranch,
-        isolationMode: initialized.isolationMode
-      }
-    } catch (err) {
-      setGitInitError(botErrorText(err))
-      throw GIT_INIT_ABORTED
-    } finally {
-      setInitializingGit(false)
-    }
-  }
-  if (project.kind === 'plain-folder' || project.kind === 'folder-repo') {
-    return {
-      targetWorkspaceId: project.workspaceKey,
-      ...(project.repoId ? { repoId: project.repoId } : {}),
-      isolationMode: 'shared-serialized'
-    }
-  }
-  return {
-    targetWorkspaceId: project.workspaceKey,
-    ...(project.repoId ? { repoId: project.repoId } : {}),
-    ...(project.baseBranch ? { baseBranch: project.baseBranch } : {}),
-    isolationMode: 'role-worktree'
-  }
-}
-
 export async function submitBotGroupMembersDialog(args: {
   group: BotGroup | undefined
   canMix: boolean
@@ -185,6 +140,9 @@ export async function submitBotGroupMembersDialog(args: {
   effectiveRoles: Readonly<Record<string, BotGroupRoleKind>>
   selectedProject: BotGroupProjectCandidate | null
   projectChanged: boolean
+  mergeSettingsChanged: boolean
+  mergePolicy: BotGroupMergePolicy
+  verifyCommand: string
   needsNonGitPrompt: boolean
   nonGitChoice: NonGitPlainFolderChoice
   setInitializingGit: (busy: boolean) => void
@@ -197,6 +155,10 @@ export async function submitBotGroupMembersDialog(args: {
     args.canMix && host.hostId === LOCAL_EXECUTION_HOST_ID
       ? remoteRoster(args.order, args.allBots, args.group)
       : undefined
+  const mergeSettings = {
+    mergePolicy: args.mergePolicy,
+    verifyCommand: args.verifyCommand
+  }
   let projectConfigPayload: BotGroupProjectBindingInput | null | undefined
   if (!args.group) {
     if (args.selectedProject) {
@@ -204,6 +166,7 @@ export async function submitBotGroupMembersDialog(args: {
         host.hostId,
         args.selectedProject,
         args.needsNonGitPrompt ? args.nonGitChoice : null,
+        mergeSettings,
         args.setInitializingGit,
         args.setGitInitError
       )
@@ -214,10 +177,17 @@ export async function submitBotGroupMembersDialog(args: {
           host.hostId,
           args.selectedProject,
           args.needsNonGitPrompt ? args.nonGitChoice : null,
+          mergeSettings,
           args.setInitializingGit,
           args.setGitInitError
         )
       : null
+  } else if (args.mergeSettingsChanged && args.group.projectConfig) {
+    projectConfigPayload = buildInPlaceMergeSettingsConfig(
+      args.group.projectConfig,
+      args.mergePolicy,
+      args.verifyCommand
+    )
   }
   const reply = args.effectiveReplyMode
   const validReplyMode =

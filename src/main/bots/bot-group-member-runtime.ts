@@ -5,11 +5,17 @@ import {
   type BotGroup,
   type BotGroupMember,
   type BotGroupMemberRuntimeOverride,
-  type BotGroupMessage
+  type BotGroupMessage,
+  type BotGroupTurn
 } from '../../shared/bots/bot-group'
 import { fenceQuotedText } from '../../shared/quoted-text-fence'
+import type { StructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-host'
+import type { StructuredSessionTurnOutcome } from '../runtime/orchestration/turn-delivery/send-agent-turn'
 import type { BotGroupMetaRemote } from './bot-group-meta-ops'
+import { resolveReviewerTurnDiffBrief } from './bot-group-pipeline-dispatch'
+import type { BotGroupRuntime } from './bot-group-runtime'
 import type { BotGroupStore } from './bot-group-store'
+import { buildBotGroupRoleWorktreeInstructions } from './bot-session-instructions'
 
 export function botForGroupMember(
   bot: Bot,
@@ -32,16 +38,34 @@ export function botForGroupMember(
 }
 
 export async function resolveBotGroupSessionLaunchContext(
-  found: { group: BotGroup; member: BotGroupMember } | null,
-  metaStore: () => Pick<BotGroupMetaRemote, 'getHandoffCard'>
+  found: { group: BotGroup; member: BotGroupMember; threadId?: string } | null,
+  metaStore: () => Pick<BotGroupMetaRemote, 'getHandoffCard'> &
+    Partial<Pick<BotGroupMetaRemote, 'listRoleBranchRecords'>>
 ): Promise<string | null> {
   if (!found) {
     return null
   }
   const phase = resolveBotGroupCurrentPhase(found.group)
+  let fallbackBaseBranch = found.group.projectConfig?.baseBranch
+  if (
+    !fallbackBaseBranch &&
+    found.group.projectConfig?.isolationMode === 'role-worktree' &&
+    typeof metaStore().listRoleBranchRecords === 'function'
+  ) {
+    const records = await metaStore().listRoleBranchRecords!(found.group.id, found.threadId).catch(
+      () => []
+    )
+    fallbackBaseBranch = records[0]?.baseBranch
+  }
+  const roleWorktreeInstructions = buildBotGroupRoleWorktreeInstructions(
+    found.group,
+    found.member,
+    fallbackBaseBranch
+  )
   const headerLines = [
     `## Group Context (${found.group.name} · Phase #${phase})`,
-    ...(found.member.roleKind ? [`Group role: ${found.member.roleKind}.`] : [])
+    ...(found.member.roleKind ? [`Group role: ${found.member.roleKind}.`] : []),
+    ...(roleWorktreeInstructions ? ['', roleWorktreeInstructions] : [])
   ]
   const cardId = found.member.currentHandoffCardId
   const card = cardId
@@ -93,4 +117,31 @@ export async function resolveFirstTurnHandoffMarkdown(
     .getHandoffCard(member.currentHandoffCardId)
     .catch(() => null)
   return card?.markdown.trim() || null
+}
+
+export async function resolveBotGroupTurnSupplements(
+  groups: BotGroupRuntime,
+  message: Pick<BotGroupMessage, 'groupId' | 'threadId' | 'sequence' | 'text' | 'requester'>,
+  turn: { botId: string; botName: string; sessionId: string; operationId: string }
+): Promise<{ handoffMarkdown: string | null; reviewDiffBrief: string | null }> {
+  const [handoffMarkdown, reviewDiffBrief] = await Promise.all([
+    resolveFirstTurnHandoffMarkdown(groups, message, turn),
+    resolveReviewerTurnDiffBrief(groups, message, turn)
+  ])
+  return { handoffMarkdown, reviewDiffBrief }
+}
+
+export function runSerializedGroupTurnDelivery<T>(
+  groups: BotGroupRuntime,
+  message: BotGroupMessage,
+  turn: BotGroupTurn,
+  onInactive: () => void,
+  execute: (hooks: {
+    prepareHost: (host: StructuredAgentSessionHost) => void
+    onOutcome: (host: StructuredAgentSessionHost, outcome: StructuredSessionTurnOutcome) => void
+  }) => Promise<T>
+): Promise<T | undefined> {
+  return groups.turnSerializer
+    ? groups.turnSerializer.runSerializedDelivery(groups, message, turn, onInactive, execute)
+    : execute({ prepareHost: () => undefined, onOutcome: () => undefined })
 }

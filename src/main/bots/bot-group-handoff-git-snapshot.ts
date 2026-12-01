@@ -4,7 +4,9 @@ import type { BotGroup } from '../../shared/bots/bot-group'
 import { nonInteractiveGitEnv } from '../git/command-runner/git-environment/git-process-env'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { runtimePathsEqual } from '../runtime/workspaces/catalog/runtime-worktree-path-identity'
+import { inspectWorktreeDivergence } from './bot-group-git-exec'
 import { resolveBotGroupProjectTarget } from './bot-group-project-target'
+import { resolveRoleWorktreeInfo } from './bot-group-role-worktrees'
 
 const GIT_SNAPSHOT_TIMEOUT_MS = 10_000
 const GIT_SNAPSHOT_MAX_BYTES = 128 * 1024
@@ -164,6 +166,33 @@ export async function collectBotGroupProjectCodeBullets(
   )
   if (diffSummary) {
     bullets.push(`Diff 统计：${cleanHandoffBulletLine(diffSummary, 110)}`)
+  }
+  if (group.projectConfig.isolationMode === 'role-worktree') {
+    const baseBranch = group.projectConfig.baseBranch?.trim() || branchName
+    const bots = runtime.bots.list()
+    const coderSummaries: string[] = []
+    for (const member of group.members) {
+      if (member.roleKind !== 'coder') {
+        continue
+      }
+      const info = resolveRoleWorktreeInfo(member)
+      if (!info) {
+        continue
+      }
+      const div = await inspectWorktreeDivergence({ worktreePath: info.worktreePath, baseBranch })
+      if (!div.exists) {
+        continue
+      }
+      const botName = bots.find((b) => b.id === member.botId)?.name ?? member.botId
+      const parts = [
+        div.aheadCount > 0 ? `+${div.aheadCount} 待合入` : '已同步',
+        ...(div.dirtyFileCount > 0 ? [`${div.dirtyFileCount} 未提交`] : [])
+      ]
+      coderSummaries.push(`@${botName}(\`${member.roleBranch ?? 'coder'}\`: ${parts.join(' / ')})`)
+    }
+    if (coderSummaries.length > 0) {
+      bullets.push(`角色分支：${coderSummaries.slice(0, 4).join('；')}`)
+    }
   }
   return bullets
 }

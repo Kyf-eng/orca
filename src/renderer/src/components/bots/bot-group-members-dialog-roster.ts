@@ -88,11 +88,17 @@ export function isBotGroupEditUnchanged(args: {
   effectiveName: string
   order: readonly string[]
   projectChanged: boolean
+  mergeSettingsChanged?: boolean
   effectiveReplyMode: BotGroupReplyMode | null
   effectiveRoles: Readonly<Record<string, BotGroupRoleKind>>
 }): boolean {
   const { group } = args
-  if (!group || args.projectChanged || args.effectiveReplyMode !== null) {
+  if (
+    !group ||
+    args.projectChanged ||
+    args.mergeSettingsChanged ||
+    args.effectiveReplyMode !== null
+  ) {
     return false
   }
   const savedRoles = Object.fromEntries(

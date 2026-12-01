@@ -1,7 +1,8 @@
 import React from 'react'
-import { Bookmark, Check, Folder, FolderGit2, Loader2, Trash2 } from 'lucide-react'
+import { Bookmark, Check, Folder, FolderGit2, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -211,11 +212,7 @@ export function BotGroupSquadTemplateBar({
         onClick={onSaveDefaultTemplate}
         data-save-default-squad=""
       >
-        {savingTemplate ? (
-          <Loader2 className="size-3 animate-spin" />
-        ) : (
-          <Bookmark className="size-3" />
-        )}
+        {savingTemplate ? <LoadingSpinner className="size-3" /> : <Bookmark className="size-3" />}
         {t('bots.groups.templates.saveDefault', 'Save as default template')}
       </Button>
     </div>

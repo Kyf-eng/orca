@@ -23,7 +23,8 @@ export function BotGroupRotationDivider({
   bots,
   defaultExpanded = false
 }: {
-  group: Pick<BotGroup, 'id' | 'hostId' | 'folderWorkspaceId' | 'projectConfig'>
+  group: Pick<BotGroup, 'id' | 'hostId' | 'folderWorkspaceId' | 'projectConfig'> &
+    Partial<Pick<BotGroup, 'members'>>
   event: BotGroupRotationEvent
   bots?: readonly Bot[]
   defaultExpanded?: boolean
@@ -57,13 +58,15 @@ export function BotGroupRotationDivider({
       ? {
           sessionId: event.previousSessionId,
           botId: event.botId,
-          agent: event.previousAgent
+          agent: event.previousAgent,
+          roleWorktreeWorkspaceId: event.roleWorktreeWorkspaceId
         }
       : event.rotatedMembers.length === 1
         ? {
             sessionId: event.rotatedMembers[0]!.previousSessionId,
             botId: event.rotatedMembers[0]!.botId,
-            agent: event.rotatedMembers[0]!.previousAgent
+            agent: event.rotatedMembers[0]!.previousAgent,
+            roleWorktreeWorkspaceId: event.rotatedMembers[0]!.roleWorktreeWorkspaceId
           }
         : null
 
@@ -111,7 +114,8 @@ export function BotGroupRotationDivider({
                 openBotGroupArchivedSession(group, singlePreviousSession.sessionId, {
                   botId: singlePreviousSession.botId,
                   agent: singlePreviousSession.agent,
-                  bots
+                  bots,
+                  roleWorktreeWorkspaceId: singlePreviousSession.roleWorktreeWorkspaceId
                 })
               }
             >
@@ -150,7 +154,8 @@ export function BotGroupRotationDivider({
                       openBotGroupArchivedSession(group, member.previousSessionId, {
                         botId: member.botId,
                         agent: member.previousAgent,
-                        bots
+                        bots,
+                        roleWorktreeWorkspaceId: member.roleWorktreeWorkspaceId
                       })
                     }
                   >

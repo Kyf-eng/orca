@@ -7,9 +7,15 @@ import type {
   BotGroupInitProjectGitResult,
   BotGroupListHandoffCardsInput,
   BotGroupListHandoffCardsResult,
+  BotGroupMergeRoleBranchInput,
+  BotGroupMergeRoleBranchResult,
   BotGroupPrepareRotationInput,
   BotGroupPrepareRotationResult,
   BotGroupRenameThread,
+  BotGroupRequestReviewInput,
+  BotGroupRequestReviewResult,
+  BotGroupRoleBranchesQueryInput,
+  BotGroupRoleBranchesQueryResult,
   BotGroupRotateSessionInput,
   BotGroupRotateSessionResult,
   BotGroupSend,
@@ -64,6 +70,11 @@ import {
   queryBotGroupCapacity,
   rotateBotGroupSession
 } from './bot-group-session-rotation'
+import {
+  mergeBotGroupRoleBranch,
+  queryBotGroupRoleBranches,
+  requestBotGroupRoleBranchReview
+} from './bot-group-merge-controller'
 import { BotGroupTurnSerializer } from './bot-group-turn-serializer'
 import type { BotChatLookup } from '../runtime/integrations/automations/runtime-automation-target'
 
@@ -233,45 +244,44 @@ export class BotGroupRuntime {
     return group
   }
 
+  private whenEnabled<T>(work: () => T): T {
+    this.runtime.bots.assertEnabled()
+    return work()
+  }
+
   create = (input: z.infer<typeof BotGroupCreate>) => createBotGroup(this, input).then(this.named)
   update = (input: z.infer<typeof BotGroupUpdate>) => updateBotGroup(this, input).then(this.named)
   metaStore = () => this.runtime.botGroupMeta()
   listTemplates = () => this.metaStore().listTemplates()
-  saveTemplate = (input: BotGroupSquadTemplateSaveInput) => {
-    this.runtime.bots.assertEnabled()
-    return this.metaStore().saveTemplate(input)
-  }
-  deleteTemplate = (templateId: string) => {
-    this.runtime.bots.assertEnabled()
-    return this.metaStore().deleteTemplate(templateId)
-  }
-  initProjectGit = (folderWorkspaceId: string): Promise<BotGroupInitProjectGitResult> => {
-    this.runtime.bots.assertEnabled()
-    return initBotGroupProjectGit(this.runtime, folderWorkspaceId)
-  }
-  capacity = (input: BotGroupCapacityQueryInput): Promise<BotGroupCapacityQueryResult> => {
-    this.runtime.bots.assertEnabled()
-    return queryBotGroupCapacity(this, input)
-  }
-  prepareRotation = (
-    input: BotGroupPrepareRotationInput
-  ): Promise<BotGroupPrepareRotationResult> => {
-    this.runtime.bots.assertEnabled()
-    return prepareBotGroupRotation(this, input)
-  }
-  rotateSession = (input: BotGroupRotateSessionInput): Promise<BotGroupRotateSessionResult> => {
-    this.runtime.bots.assertEnabled()
-    return rotateBotGroupSession(this, input).then((result) => ({
-      ...result,
-      group: this.named(result.group)
-    }))
-  }
+  saveTemplate = (input: BotGroupSquadTemplateSaveInput) =>
+    this.whenEnabled(() => this.metaStore().saveTemplate(input))
+  deleteTemplate = (templateId: string) =>
+    this.whenEnabled(() => this.metaStore().deleteTemplate(templateId))
+  initProjectGit = (folderWorkspaceId: string): Promise<BotGroupInitProjectGitResult> =>
+    this.whenEnabled(() => initBotGroupProjectGit(this.runtime, folderWorkspaceId))
+  capacity = (input: BotGroupCapacityQueryInput): Promise<BotGroupCapacityQueryResult> =>
+    this.whenEnabled(() => queryBotGroupCapacity(this, input))
+  prepareRotation = (input: BotGroupPrepareRotationInput): Promise<BotGroupPrepareRotationResult> =>
+    this.whenEnabled(() => prepareBotGroupRotation(this, input))
+  rotateSession = (input: BotGroupRotateSessionInput): Promise<BotGroupRotateSessionResult> =>
+    this.whenEnabled(() =>
+      rotateBotGroupSession(this, input).then((result) => ({
+        ...result,
+        group: this.named(result.group)
+      }))
+    )
   listHandoffCards = (
     input: BotGroupListHandoffCardsInput
-  ): Promise<BotGroupListHandoffCardsResult> => {
-    this.runtime.bots.assertEnabled()
-    return listBotGroupHandoffCards(this, input)
-  }
+  ): Promise<BotGroupListHandoffCardsResult> =>
+    this.whenEnabled(() => listBotGroupHandoffCards(this, input))
+  roleBranches = (
+    input: BotGroupRoleBranchesQueryInput
+  ): Promise<BotGroupRoleBranchesQueryResult> =>
+    this.whenEnabled(() => queryBotGroupRoleBranches(this, input))
+  requestReview = (input: BotGroupRequestReviewInput): Promise<BotGroupRequestReviewResult> =>
+    this.whenEnabled(() => requestBotGroupRoleBranchReview(this, input))
+  mergeRoleBranch = (input: BotGroupMergeRoleBranchInput): Promise<BotGroupMergeRoleBranchResult> =>
+    this.whenEnabled(() => mergeBotGroupRoleBranch(this, input))
   delete = (groupId: string) => deleteBotGroup(this, groupId)
   removeBot = (botId: string) => removeBotFromGroups(this, botId)
   send = (input: z.infer<typeof BotGroupSend>, options?: SendBotGroupMessageOptions) =>

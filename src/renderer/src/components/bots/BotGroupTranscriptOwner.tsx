@@ -20,12 +20,19 @@ import {
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
 import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folder-workspace-types'
-import type { BotGroupProjectConfig } from '../../../../shared/bots/bot-group'
+import {
+  normalizeBotGroupProjectWorkspaceKey,
+  type BotGroupProjectConfig
+} from '../../../../shared/bots/bot-group'
 import { resolveBotGroupProjectSummary } from './bot-group-project-targets'
 import {
+  collectExternalWorkspaceIds,
   parseSerializedStringRows as parseStringRows,
+  selectBotGroupTurnFileContext,
   useLegacyRemoteStatusFeedFallback
 } from './use-bot-group-room-links'
+
+export { selectBotGroupTurnFileContext }
 
 type GroupFileContext = {
   fileLinkContext: NativeChatFileLinkContext
@@ -41,6 +48,7 @@ export type GroupMemberSessionRef = {
   botId: string
   sessionId: string
   retired?: boolean
+  workspaceId?: string
   persistedWorkspaceId?: string
   persistedLaunchDirectory?: string
 }
@@ -48,15 +56,10 @@ export type GroupMemberSessionRef = {
 const NO_MEMBER_SESSIONS: readonly GroupMemberSessionRef[] = []
 const NOOP_UNSUBSCRIBE = () => {}
 
-export function selectBotGroupTurnFileContext<T>(
-  fileContexts: ReadonlyMap<string, T | null>,
-  sessionId: string | null | undefined,
-  botId: string | null | undefined
-): T | null {
-  if (sessionId && fileContexts.has(sessionId)) {
-    return fileContexts.get(sessionId) ?? null
-  }
-  return (botId ? fileContexts.get(botId) : undefined) ?? null
+function toRuntimeWorktreeId(raw: string): string {
+  const normalized = normalizeBotGroupProjectWorkspaceKey(raw)
+  const scope = parseWorkspaceKey(normalized)
+  return scope?.type === 'worktree' ? scope.worktreeId : normalized
 }
 
 const groupFileContextPools = new WeakMap<object, Map<string, GroupFileContext>>()
@@ -110,9 +113,17 @@ export function reconcileGroupFileContexts(input: {
   }
   const [boundWorkspaceKey = '', boundDirectoryPath = ''] =
     parseStringRows(input.boundProjectKey ?? '')[0] ?? []
-  const parsedBoundScope = boundWorkspaceKey ? parseWorkspaceKey(boundWorkspaceKey) : null
-  const boundWorktreeId =
-    parsedBoundScope?.type === 'worktree' ? parsedBoundScope.worktreeId : boundWorkspaceKey
+  const boundWorktreeId = boundWorkspaceKey ? toRuntimeWorktreeId(boundWorkspaceKey) : ''
+  const lookupResolvedPath = (raw: string | undefined): string | undefined => {
+    if (!raw) {
+      return undefined
+    }
+    return (
+      resolvedWorkspacePaths.get(raw) ??
+      resolvedWorkspacePaths.get(normalizeBotGroupProjectWorkspaceKey(raw)) ??
+      resolvedWorkspacePaths.get(toRuntimeWorktreeId(raw))
+    )
+  }
 
   const target = input.target
   const upsertContext = (
@@ -183,27 +194,32 @@ export function reconcileGroupFileContexts(input: {
     botId,
     sessionId,
     retired,
+    workspaceId: memberRoleWorkspaceId,
     persistedWorkspaceId,
     persistedLaunchDirectory
   } of input.memberSessions) {
     const owner = botId ? botById.get(botId) : undefined
     const fallbackFolder = owner ? hostFolders.get(owner.folderWorkspaceId) : undefined
     const summary = sessionSummaries.get(sessionId)
-    const rawWorkspaceId = summary?.workspaceId ?? persistedWorkspaceId
-    const hasLocalProjectOrRetiredBinding =
-      Boolean(retired) || Boolean(boundWorktreeId && boundDirectoryPath)
+    const effectiveWorkspaceId = summary?.workspaceId ?? persistedWorkspaceId
     if (
-      !rawWorkspaceId &&
-      !hasLocalProjectOrRetiredBinding &&
+      !effectiveWorkspaceId &&
+      !memberRoleWorkspaceId &&
+      !retired &&
+      !(boundWorktreeId && boundDirectoryPath) &&
       !input.allowUnconfirmedHomeFallback
     ) {
       result.set(sessionId, null)
       continue
     }
-    const parsedSummaryScope = rawWorkspaceId ? parseWorkspaceKey(rawWorkspaceId) : null
-    const summaryWorktreeId =
-      parsedSummaryScope?.type === 'worktree' ? parsedSummaryScope.worktreeId : rawWorkspaceId
-    // Historical retired sessions fall back to their pre-migration Bot Home; active sessions use the bound project.
+    const summaryWorktreeId = effectiveWorkspaceId
+      ? toRuntimeWorktreeId(effectiveWorkspaceId)
+      : undefined
+    const summaryRootPath = lookupResolvedPath(effectiveWorkspaceId)
+    const roleWorktreeId = memberRoleWorkspaceId
+      ? toRuntimeWorktreeId(memberRoleWorkspaceId)
+      : undefined
+    const roleDirectoryPath = lookupResolvedPath(memberRoleWorkspaceId)
     const activeProjectWorktreeId =
       !retired && boundWorktreeId && boundDirectoryPath ? boundWorktreeId : null
     const activeProjectPath =
@@ -212,10 +228,11 @@ export function reconcileGroupFileContexts(input: {
       ? folderWorkspaceKey(fallbackFolder.id)
       : folderWorkspaceKey(home.id)
     const fallbackPath = fallbackFolder?.folderPath ?? home.folderPath
-    const worktreeId = summaryWorktreeId ?? activeProjectWorktreeId ?? fallbackWorktreeId
+    const worktreeId =
+      summaryWorktreeId ?? roleWorktreeId ?? activeProjectWorktreeId ?? fallbackWorktreeId
     const workspaceRootPath =
-      (summaryWorktreeId ? resolvedWorkspacePaths.get(summaryWorktreeId) : undefined) ??
-      (rawWorkspaceId ? resolvedWorkspacePaths.get(rawWorkspaceId) : undefined) ??
+      (summaryWorktreeId && worktreeId === summaryWorktreeId ? summaryRootPath : undefined) ??
+      (roleWorktreeId && worktreeId === roleWorktreeId ? roleDirectoryPath : undefined) ??
       (activeProjectWorktreeId && worktreeId === activeProjectWorktreeId
         ? activeProjectPath
         : undefined) ??
@@ -285,22 +302,12 @@ export function useBotGroupFileContexts(
     if (!hostId) {
       return ''
     }
-    const workspaceIds = new Set<string>()
-    for (const [, workspaceId] of parseStringRows(sessionDirectoryKey)) {
-      if (workspaceId) {
-        workspaceIds.add(workspaceId)
-      }
-    }
-    for (const { persistedWorkspaceId } of memberSessions) {
-      if (persistedWorkspaceId) {
-        workspaceIds.add(persistedWorkspaceId)
-      }
-    }
-    if (workspaceIds.size === 0) {
+    const workspaceIds = collectExternalWorkspaceIds(sessionDirectoryKey, memberSessions)
+    if (workspaceIds.length === 0) {
       return ''
     }
     return JSON.stringify(
-      [...workspaceIds].sort().map((id) => {
+      workspaceIds.map((id) => {
         const scope = parseWorkspaceKey(id)
         const lookupId = scope?.type === 'worktree' ? scope.worktreeId : id
         return [id, resolveWorkspaceDirectory(state, lookupId, hostId) ?? null]

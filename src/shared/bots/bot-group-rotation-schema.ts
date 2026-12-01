@@ -44,6 +44,8 @@ export const BotGroupArchivedSessionSchema = lazyZodSchema(() =>
     phase: z.number().int().positive(),
     agent: BotAgentReadSchema,
     model: ModelIdSchema.optional(),
+    roleWorktreeWorkspaceId: z.string().min(1).optional().catch(undefined),
+    roleBranch: z.string().min(1).optional().catch(undefined),
     archivedAt: z.number(),
     handoffCardId: z.string().min(1).optional(),
     fromSequence: z.number().int().nonnegative().optional(),
@@ -85,7 +87,9 @@ export const BotGroupRotatedMemberSummarySchema = lazyZodSchema(() =>
     previousAgent: BotAgentReadSchema,
     nextAgent: BotAgentReadSchema,
     previousModel: ModelIdSchema.optional(),
-    nextModel: ModelIdSchema.optional()
+    nextModel: ModelIdSchema.optional(),
+    roleWorktreeWorkspaceId: z.string().min(1).optional().catch(undefined),
+    roleBranch: z.string().min(1).optional().catch(undefined)
   })
 )
 
@@ -104,7 +108,9 @@ export const BotGroupSessionRotatedEventSchema = lazyZodSchema(() =>
     previousAgent: BotAgentReadSchema,
     nextAgent: BotAgentReadSchema,
     previousModel: ModelIdSchema.optional(),
-    nextModel: ModelIdSchema.optional()
+    nextModel: ModelIdSchema.optional(),
+    roleWorktreeWorkspaceId: z.string().min(1).optional().catch(undefined),
+    roleBranch: z.string().min(1).optional().catch(undefined)
   })
 )
 
@@ -161,11 +167,33 @@ export const BotGroupPrepareRotation = lazyZodSchema(() =>
 
 export type BotGroupPrepareRotationInput = z.infer<typeof BotGroupPrepareRotation>
 
+export const BotGroupRotationTargetMemberSchema = lazyZodSchema(() =>
+  z.object({
+    botId: z.string().min(1),
+    botName: z.string().min(1),
+    sessionId: z.string().min(1),
+    roleKind: z.enum(['coordinator', 'coder', 'reviewer']).optional(),
+    roleBranch: z.string().min(1).optional(),
+    roleWorktreeWorkspaceId: z.string().min(1).optional(),
+    unmergedCommitCount: z.number().int().nonnegative().optional(),
+    dirtyFileCount: z.number().int().nonnegative().optional(),
+    previousAgent: BotAgentSchema,
+    nextAgent: BotAgentSchema,
+    previousModel: ModelIdSchema.optional(),
+    nextModel: ModelIdSchema.optional(),
+    inFlight: z.boolean()
+  })
+)
+
 export type BotGroupRotationTargetMember = {
   botId: string
   botName: string
   sessionId: string
   roleKind?: BotGroupRoleKind
+  roleBranch?: string
+  roleWorktreeWorkspaceId?: string
+  unmergedCommitCount?: number
+  dirtyFileCount?: number
   previousAgent: BotAgent
   nextAgent: BotAgent
   previousModel?: string

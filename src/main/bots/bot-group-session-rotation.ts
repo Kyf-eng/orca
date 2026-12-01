@@ -3,9 +3,7 @@ import { BotFailureError } from '../../shared/bots/bot-failure-copy'
 import {
   botGroupRoom,
   resolveBotGroupCurrentPhase,
-  resolveBotGroupMemberEffectiveRuntime,
   type BotGroup,
-  type BotGroupArchivedSession,
   type BotGroupHandoffCard,
   type BotGroupListHandoffCardsInput,
   type BotGroupListHandoffCardsResult,
@@ -15,19 +13,26 @@ import {
   type BotGroupRotateSessionResult
 } from '../../shared/bots/bot-group'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
-import { startBotSession } from './bot-chat-session'
 import { completedGroupReplies } from './bot-group-completed-replies'
 import { buildBotGroupHandoffMarkdown } from './bot-group-handoff-card-builder'
-import { closeBotGroupSessions, retireBotGroupMembers } from './bot-group-member-retirement'
-import { botForGroupMember } from './bot-group-member-runtime'
+import {
+  closeBotGroupSessions,
+  retireBotGroupMembers,
+  snapshotFrozenGroupJournals
+} from './bot-group-member-retirement'
+import { recoverClosedSyncCoders, spawnRotatedMemberSlot } from './bot-group-member-start'
 import { requireGroupBots } from './bot-group-membership'
 import { resolveBotGroupProjectTarget } from './bot-group-project-target'
 import {
   inspectBotGroupRotationTargets,
   prepareBotGroupRotation,
-  queryBotGroupCapacity,
-  resolveNextMemberRuntimeOverride
+  queryBotGroupCapacity
 } from './bot-group-rotation-prepare'
+import {
+  appendBotGroupRotationDivider,
+  findPhaseSyncEligibleCoders,
+  syncRotatedCoderWorktreesAfterClose
+} from './bot-group-rotation-worktree-sync'
 import type { BotGroupRuntime } from './bot-group-runtime'
 import { stopBotGroupUnlocked } from './bot-group-stop'
 
@@ -85,7 +90,7 @@ export async function rotateBotGroupSession(
     )
     const currentPhase = resolveBotGroupCurrentPhase(activeGroup)
     const nextPhase = input.mode === 'phase' ? currentPhase + 1 : currentPhase
-    const sessionTarget = activeGroup.projectConfig
+    const mainSessionTarget = activeGroup.projectConfig
       ? (await resolveBotGroupProjectTarget(groups.runtime, activeGroup.projectConfig))
           .sessionTarget
       : undefined
@@ -136,76 +141,101 @@ export async function rotateBotGroupSession(
       createdAt: now
     })
 
+    // Only phase rotation syncs clean behind coder worktrees; single_member never touches worktrees or closes sessions early.
+    const codersToSync =
+      input.mode === 'phase'
+        ? await findPhaseSyncEligibleCoders(groups, activeGroup, activeRoom.members)
+        : []
+    const syncCoderIds = new Set(codersToSync.map((m) => m.botId))
+
     const latestSequence = roomMessages.at(-1)?.sequence ?? 0
+    const spawnedByBotId = new Map<
+      string,
+      { updatedMember: BotGroupMember; summary: BotGroupRotatedMemberSummary }
+    >()
     const spawnedFresh: BotGroupMember[] = []
-    const rotatedSummaries: BotGroupRotatedMemberSummary[] = []
+    let closedSyncCoders = false
+    let preCapturedFrozen: Awaited<ReturnType<typeof snapshotFrozenGroupJournals>> | undefined
+
     try {
-      const nextRoomMembers: BotGroupMember[] = []
       for (const member of activeRoom.members) {
-        if (input.mode !== 'phase' && member.botId !== input.botId) {
-          nextRoomMembers.push(member)
+        const shouldRotate = input.mode === 'phase' || member.botId === input.botId
+        if (!shouldRotate || syncCoderIds.has(member.botId)) {
           continue
         }
         const bot = bots.find((entry) => entry.id === member.botId)
         if (!bot) {
           throw new BotFailureError('groupBotGone')
         }
-        const previousRuntime = resolveBotGroupMemberEffectiveRuntime(member, bot)
-        const nextOverride = resolveNextMemberRuntimeOverride(
+        const built = await spawnRotatedMemberSlot(groups, {
+          group: activeGroup,
+          threadId: input.threadId,
           member,
-          input.mode,
-          input.runtimeOverride
-        )
-        const nextRuntime = resolveBotGroupMemberEffectiveRuntime(
-          { runtimeOverride: nextOverride },
-          bot
-        )
-        const nextSessionId = await startBotSession(
-          groups.runtime,
-          botForGroupMember(bot, nextOverride),
-          {
-            ...sessionTarget,
-            sessionId: `bot-group-member-${randomUUID()}`,
-            background: true
-          }
-        )
-        const firstMemberSeq = roomMessages.find((msg) =>
-          msg.turns.some((turn) => turn.sessionId === member.sessionId)
-        )?.sequence
-        const prevEndSeq = member.archivedSessions?.at(-1)?.toSequence
-        const fromSequence =
-          firstMemberSeq ??
-          (prevEndSeq !== undefined ? prevEndSeq + 1 : (roomMessages[0]?.sequence ?? 0))
-        const archivedEntry: BotGroupArchivedSession = {
-          sessionId: member.sessionId,
-          phase: currentPhase,
-          agent: previousRuntime.activeAgent,
-          ...(previousRuntime.activeModel ? { model: previousRuntime.activeModel } : {}),
-          archivedAt: now,
+          bot,
+          bots,
+          mode: input.mode,
+          runtimeOverride: input.runtimeOverride,
+          mainSessionTarget,
+          roomMessages,
+          currentPhase,
           handoffCardId: handoffCard.id,
-          fromSequence,
-          toSequence: latestSequence
-        }
-        const updatedMember: BotGroupMember = {
-          botId: member.botId,
-          sessionId: nextSessionId,
-          ...(member.roleKind ? { roleKind: member.roleKind } : {}),
-          ...(nextOverride ? { runtimeOverride: nextOverride } : {}),
-          currentHandoffCardId: handoffCard.id,
-          archivedSessions: [...(member.archivedSessions ?? []), archivedEntry]
-        }
-        spawnedFresh.push(updatedMember)
-        nextRoomMembers.push(updatedMember)
-        rotatedSummaries.push({
-          botId: member.botId,
-          botName: bot.name,
-          previousSessionId: member.sessionId,
-          nextSessionId,
-          previousAgent: previousRuntime.activeAgent,
-          nextAgent: nextRuntime.activeAgent,
-          ...(previousRuntime.activeModel ? { previousModel: previousRuntime.activeModel } : {}),
-          ...(nextRuntime.activeModel ? { nextModel: nextRuntime.activeModel } : {})
+          latestSequence,
+          now
         })
+        spawnedByBotId.set(member.botId, built)
+        spawnedFresh.push(built.updatedMember)
+      }
+
+      if (codersToSync.length > 0) {
+        preCapturedFrozen = await snapshotFrozenGroupJournals(
+          groups,
+          activeGroup.id,
+          activeRoom.members
+        )
+        closedSyncCoders = true
+        await closeBotGroupSessions(groups, codersToSync)
+        await syncRotatedCoderWorktreesAfterClose(
+          groups,
+          activeGroup,
+          input.threadId,
+          codersToSync,
+          bots
+        )
+        for (const member of codersToSync) {
+          const bot = bots.find((entry) => entry.id === member.botId)
+          if (!bot) {
+            throw new BotFailureError('groupBotGone')
+          }
+          const built = await spawnRotatedMemberSlot(groups, {
+            group: activeGroup,
+            threadId: input.threadId,
+            member,
+            bot,
+            bots,
+            mode: input.mode,
+            runtimeOverride: input.runtimeOverride,
+            mainSessionTarget,
+            roomMessages,
+            currentPhase,
+            handoffCardId: handoffCard.id,
+            latestSequence,
+            now
+          })
+          spawnedByBotId.set(member.botId, built)
+          spawnedFresh.push(built.updatedMember)
+        }
+      }
+
+      const nextRoomMembers: BotGroupMember[] = []
+      const rotatedSummaries: BotGroupRotatedMemberSummary[] = []
+      for (const member of activeRoom.members) {
+        const built = spawnedByBotId.get(member.botId)
+        if (built) {
+          nextRoomMembers.push(built.updatedMember)
+          rotatedSummaries.push(built.summary)
+        } else {
+          nextRoomMembers.push(member)
+        }
       }
 
       const nextGroupDraft: BotGroup = {
@@ -222,65 +252,35 @@ export async function rotateBotGroupSession(
             }
           : { members: nextRoomMembers })
       }
-      const committedGroup = await retireBotGroupMembers(groups, nextGroupDraft)
-      const single = rotatedSummaries[0]
-      const dividerText =
-        input.mode === 'phase'
-          ? `Phase #${nextPhase} started · All members moved to fresh sessions`
-          : single.previousAgent !== single.nextAgent
-            ? `@${single.botName} moved to a fresh session (${single.previousAgent} → ${single.nextAgent})`
-            : `@${single.botName} moved to a fresh session (${single.nextAgent})`
-      const dividerAuthor =
-        input.mode === 'phase'
-          ? {
-              kind: 'bot' as const,
-              id: single?.botId ?? committedGroup.id,
-              name: `Phase #${nextPhase}`
-            }
-          : { kind: 'bot' as const, id: single.botId, name: single.botName }
-      const dividerMessage = groups.store.append({
-        id: randomUUID(),
-        groupId: committedGroup.id,
-        ...(input.threadId ? { threadId: input.threadId } : {}),
-        author: dividerAuthor,
-        text: dividerText,
-        createdAt: now,
-        turns: [],
-        rotation:
-          input.mode === 'phase'
-            ? {
-                kind: 'phase_started',
-                phase: nextPhase,
-                handoffCardId: handoffCard.id,
-                handoffMarkdown: handoffCard.markdown,
-                rotatedMembers: rotatedSummaries
-              }
-            : {
-                kind: 'session_rotated',
-                botId: single.botId,
-                botName: single.botName,
-                phase: nextPhase,
-                handoffCardId: handoffCard.id,
-                handoffMarkdown: handoffCard.markdown,
-                previousSessionId: single.previousSessionId,
-                nextSessionId: single.nextSessionId,
-                previousAgent: single.previousAgent,
-                nextAgent: single.nextAgent,
-                ...(single.previousModel ? { previousModel: single.previousModel } : {}),
-                ...(single.nextModel ? { nextModel: single.nextModel } : {})
-              }
+      const committedGroup = await retireBotGroupMembers(groups, nextGroupDraft, preCapturedFrozen)
+      const dividerMessage = appendBotGroupRotationDivider(groups, {
+        committedGroup,
+        threadId: input.threadId,
+        mode: input.mode,
+        nextPhase,
+        handoffCard,
+        rotatedSummaries,
+        now
       })
-      if (!input.threadId) {
-        groups.store.setLatest(
-          committedGroup.id,
-          { authorName: dividerAuthor.name, text: dividerText, at: now },
-          { post: dividerMessage.sequence }
-        )
-      }
-      groups.changed(committedGroup.id)
       return { group: committedGroup, message: dividerMessage, handoffCard }
     } catch (error) {
-      await closeBotGroupSessions(groups, spawnedFresh)
+      await closeBotGroupSessions(
+        groups,
+        spawnedFresh.filter((m) => !syncCoderIds.has(m.botId))
+      )
+      if (closedSyncCoders) {
+        await recoverClosedSyncCoders(groups, {
+          activeGroup,
+          activeRoomMembers: activeRoom.members,
+          threadId: input.threadId,
+          bots,
+          syncCoderIds,
+          spawnedByBotId,
+          spawnedFresh,
+          mainSessionTarget,
+          preCapturedFrozen
+        })
+      }
       throw error
     }
   })

@@ -10,22 +10,21 @@ import {
 } from '../../shared/bots/bot-group'
 import type { Bot } from '../../shared/bot-types'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
-import { startBotSession, type BotSessionTarget } from './bot-chat-session'
 import { closeBotGroupSessions, retireBotGroupMembers } from './bot-group-member-retirement'
-import { botForGroupMember } from './bot-group-member-runtime'
+import { startBotGroupRoomMembers, type BotGroupSessionTarget } from './bot-group-member-start'
 import {
   mergeBotGroupRoster,
+  normalizeMergePolicyForRoster,
   planBotGroupProjectUpdate,
-  resolveBotGroupProjectTarget
+  resolveBotGroupProjectTarget,
+  withValidGroupMergePolicy
 } from './bot-group-project-target'
+import { cleanupFailedGroupCreation, cleanupRetiredRoleWorktrees } from './bot-group-role-worktrees'
 import type { BotGroupRuntime } from './bot-group-runtime'
 import * as remote from './bot-group-remote'
 import { publishMembershipRevocation } from './bot-group-membership-revocation'
 
-/** Static or per-member execution target for a group room's member sessions. */
-export type BotGroupSessionTarget =
-  | BotSessionTarget
-  | ((bot: Bot, room: { groupId: string; threadId?: string }) => BotSessionTarget | undefined)
+export type { BotGroupSessionTarget }
 
 export type BotGroupMembershipOptions = {
   sessionTarget?: BotGroupSessionTarget
@@ -38,7 +37,7 @@ export function requireGroupBots(groups: BotGroupRuntime, ids: readonly string[]
     throw new BotFailureError('groupBotTwice')
   }
   return ids.map((id) => {
-    const bot = groups.runtime.bots.list().find((bot) => bot.id === id)
+    const bot = groups.runtime.bots.list().find((entry) => entry.id === id)
     if (!bot) {
       throw new BotFailureError('groupBotGone')
     }
@@ -62,17 +61,19 @@ export async function createBotGroup(
   const resolvedProject = input.projectConfig
     ? await resolveBotGroupProjectTarget(groups.runtime, input.projectConfig)
     : null
+  const effectiveProjectConfig = normalizeMergePolicyForRoster(
+    resolvedProject?.projectConfig,
+    bots.some((bot) => input.memberRoles?.[bot.id] === 'reviewer')
+  )
   const remoteMembers = await remote.resolveNewGroupRemoteMembers(groups, bots, input)
   const id = randomUUID()
-  const startedMembers = await startMembers(
-    groups,
-    bots,
-    options.sessionTarget ?? resolvedProject?.sessionTarget,
-    { groupId: id }
-  )
-  const members = startedMembers.map((member) => {
-    const roleKind = input.memberRoles?.[member.botId]
-    return roleKind ? { ...member, roleKind } : member
+  const members = await startBotGroupRoomMembers(groups, bots, {
+    sessionTarget: options.sessionTarget ?? resolvedProject?.sessionTarget,
+    hasExplicitSessionTarget: options.sessionTarget !== undefined,
+    projectConfig: effectiveProjectConfig,
+    siblingBots: bots,
+    roleOf: (botId) => input.memberRoles?.[botId],
+    room: { groupId: id }
   })
   let home: Awaited<ReturnType<typeof groups.runtime.bots.createGroupHome>> | null = null
   try {
@@ -86,7 +87,7 @@ export async function createBotGroup(
       members,
       ...(remoteMembers.length > 0 ? { remoteMembers } : {}),
       replyMode,
-      ...(resolvedProject ? { projectConfig: resolvedProject.projectConfig } : {}),
+      ...(effectiveProjectConfig ? { projectConfig: effectiveProjectConfig } : {}),
       createdAt: Date.now()
     }
     groups.store.put(group)
@@ -98,6 +99,7 @@ export async function createBotGroup(
     if (home) {
       await groups.runtime.deleteFolderWorkspace(home.folderWorkspaceId)
     }
+    await cleanupFailedGroupCreation(groups, id, members, effectiveProjectConfig)
     throw error
   }
 }
@@ -124,15 +126,25 @@ export async function updateBotGroup(
       throw new BotFailureError('groupReplierGone')
     }
     const remoteMembers = remote.resolveRemoteMembers(groups, bots, input, previous, computers)
-    const { nextProjectConfig, resolvedSessionTarget, targetChanged, botsToStart } =
-      await planBotGroupProjectUpdate(
-        groups.runtime,
-        previous,
-        bots,
-        input.projectConfig,
-        options.sessionTarget !== undefined
-      )
+    const {
+      nextProjectConfig,
+      resolvedSessionTarget,
+      targetChanged,
+      retargetedBotIds,
+      botsToStart
+    } = await planBotGroupProjectUpdate(
+      groups.runtime,
+      previous,
+      bots,
+      input.projectConfig,
+      input.memberRoles,
+      options.sessionTarget !== undefined
+    )
     const sessionTarget = options.sessionTarget ?? resolvedSessionTarget
+    const effectiveRoleOf = (botId: string, existingRoom: readonly BotGroupMember[]) =>
+      input.memberRoles
+        ? input.memberRoles[botId]
+        : existingRoom.find((entry) => entry.botId === botId)?.roleKind
 
     const freshByRoom: BotGroupMember[][] = []
     try {
@@ -142,46 +154,58 @@ export async function updateBotGroup(
           const threadId = roomIndex === 0 ? undefined : previous.threads?.[roomIndex - 1]?.id
           const existingRoom = rooms[roomIndex] ?? []
           freshByRoom.push(
-            await startMembers(
-              groups,
-              botsToStart,
+            await startBotGroupRoomMembers(groups, botsToStart, {
               sessionTarget,
-              {
+              hasExplicitSessionTarget: options.sessionTarget !== undefined,
+              projectConfig: nextProjectConfig,
+              siblingBots: bots,
+              roleOf: (botId) => effectiveRoleOf(botId, existingRoom),
+              runtimeOverrideOf: (botId) =>
+                existingRoom.find((entry) => entry.botId === botId)?.runtimeOverride,
+              room: {
                 groupId: previous.id,
                 ...(threadId ? { threadId } : {})
-              },
-              (botId) => existingRoom.find((entry) => entry.botId === botId)?.runtimeOverride
-            )
+              }
+            })
           )
         }
       }
       const { projectConfig: _previousProjectConfig, ...previousBase } = previous
-      return await retireBotGroupMembers(groups, {
-        ...previousBase,
-        name: input.name ?? previous.name,
-        members: mergeBotGroupRoster(
-          bots,
-          previous.members,
-          freshByRoom[0] ?? [],
-          input.memberRoles,
-          targetChanged
-        ),
-        remoteMembers: remoteMembers.length > 0 ? remoteMembers : undefined,
-        ...(previous.threads && {
-          threads: previous.threads.map((thread, index) => ({
-            ...thread,
-            members: mergeBotGroupRoster(
-              bots,
-              thread.members,
-              freshByRoom[index + 1] ?? [],
-              input.memberRoles,
-              targetChanged
-            )
-          }))
-        }),
-        ...(nextProjectConfig ? { projectConfig: nextProjectConfig } : {}),
-        replyMode
-      })
+      const saved = await retireBotGroupMembers(
+        groups,
+        withValidGroupMergePolicy({
+          ...previousBase,
+          name: input.name ?? previous.name,
+          members: mergeBotGroupRoster(
+            bots,
+            previous.members,
+            freshByRoom[0] ?? [],
+            input.memberRoles,
+            targetChanged,
+            retargetedBotIds,
+            nextProjectConfig?.isolationMode
+          ),
+          remoteMembers: remoteMembers.length > 0 ? remoteMembers : undefined,
+          ...(previous.threads && {
+            threads: previous.threads.map((thread, index) => ({
+              ...thread,
+              members: mergeBotGroupRoster(
+                bots,
+                thread.members,
+                freshByRoom[index + 1] ?? [],
+                input.memberRoles,
+                targetChanged,
+                retargetedBotIds,
+                nextProjectConfig?.isolationMode
+              )
+            }))
+          }),
+          ...(nextProjectConfig ? { projectConfig: nextProjectConfig } : {}),
+          replyMode
+        })
+      )
+      await cleanupRetiredRoleWorktrees(groups, previous, saved)
+      return saved
     } catch (error) {
       await closeBotGroupSessions(groups, freshByRoom.flat())
       throw error
@@ -196,16 +220,20 @@ export async function removeBotFromGroups(groups: BotGroupRuntime, botId: string
     await runKeyedSerializedOperation(groups.queues, id, async () => {
       const previous = groups.store.get(id)
       if (!previous.members.every(staying)) {
-        await retireBotGroupMembers(groups, {
-          ...previous,
-          members: previous.members.filter(staying),
-          ...(previous.threads && {
-            threads: previous.threads.map((thread) => ({
-              ...thread,
-              members: thread.members.filter(staying)
-            }))
+        const saved = await retireBotGroupMembers(
+          groups,
+          withValidGroupMergePolicy({
+            ...previous,
+            members: previous.members.filter(staying),
+            ...(previous.threads && {
+              threads: previous.threads.map((thread) => ({
+                ...thread,
+                members: thread.members.filter(staying)
+              }))
+            })
           })
-        })
+        )
+        await cleanupRetiredRoleWorktrees(groups, previous, saved)
       }
     })
   }
@@ -228,19 +256,19 @@ export function createBotGroupThread(
         ? (await resolveBotGroupProjectTarget(groups.runtime, previous.projectConfig)).sessionTarget
         : undefined)
     const threadId = `bot-group-thread-${randomUUID()}`
-    const startedMembers = await startMembers(
+    const roomBots = requireGroupBots(
       groups,
-      requireGroupBots(
-        groups,
-        previous.members.map((member) => member.botId)
-      ),
-      sessionTarget,
-      { groupId, threadId },
-      (botId) => previous.members.find((entry) => entry.botId === botId)?.runtimeOverride
+      previous.members.map((member) => member.botId)
     )
-    const members = startedMembers.map((member) => {
-      const roleKind = previous.members.find((entry) => entry.botId === member.botId)?.roleKind
-      return roleKind ? { ...member, roleKind } : member
+    const members = await startBotGroupRoomMembers(groups, roomBots, {
+      sessionTarget,
+      hasExplicitSessionTarget: options.sessionTarget !== undefined,
+      projectConfig: previous.projectConfig,
+      siblingBots: roomBots,
+      roleOf: (botId) => previous.members.find((entry) => entry.botId === botId)?.roleKind,
+      runtimeOverrideOf: (botId) =>
+        previous.members.find((entry) => entry.botId === botId)?.runtimeOverride,
+      room: { groupId, threadId }
     })
     const group: BotGroup = {
       ...previous,
@@ -266,47 +294,10 @@ export function deleteBotGroup(groups: BotGroupRuntime, groupId: string): Promis
     groups.untrackHomeFolderId?.(group.folderWorkspaceId)
     publishMembershipRevocation(botGroupRoomMembers(group).flat())
     await groups.metaStore?.().deleteGroupHandoffCards(groupId)
+    await groups.metaStore?.().deleteGroupRoleBranchRecords(groupId)
     groups.changed()
     await closeBotGroupSessions(groups, botGroupRoomMembers(group).flat())
+    await cleanupRetiredRoleWorktrees(groups, group, null)
     await groups.runtime.deleteFolderWorkspace(group.folderWorkspaceId)
   })
-}
-
-function resolveMemberSessionTarget(
-  target: BotGroupSessionTarget | undefined,
-  bot: Bot,
-  room: { groupId: string; threadId?: string }
-): BotSessionTarget | undefined {
-  return typeof target === 'function' ? target(bot, room) : target
-}
-
-/** One background native session per bot; if any fails to start, the others close. */
-async function startMembers(
-  groups: BotGroupRuntime,
-  bots: readonly Bot[],
-  sessionTarget?: BotGroupSessionTarget,
-  room: { groupId: string; threadId?: string } = { groupId: '' },
-  runtimeOverrideOf?: (botId: string) => BotGroupMember['runtimeOverride']
-): Promise<BotGroupMember[]> {
-  const started = await Promise.allSettled(
-    bots.map(async (bot) => {
-      const runtimeOverride = runtimeOverrideOf?.(bot.id)
-      return {
-        botId: bot.id,
-        sessionId: await startBotSession(groups.runtime, botForGroupMember(bot, runtimeOverride), {
-          ...resolveMemberSessionTarget(sessionTarget, bot, room),
-          sessionId: `bot-group-member-${randomUUID()}`,
-          background: true
-        }),
-        ...(runtimeOverride ? { runtimeOverride } : {})
-      }
-    })
-  )
-  const members = started.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
-  const failed = started.find((result) => result.status === 'rejected')
-  if (failed) {
-    await closeBotGroupSessions(groups, members)
-    throw failed.reason
-  }
-  return members
 }

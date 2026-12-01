@@ -1,42 +1,31 @@
 import { defineFixture } from '../../component-fixtures/component-fixture'
 import { stubBots } from '../../component-fixtures/fixture-bots'
 import { fixtureCos } from '../../component-fixtures/fixture-bot-panel'
-import { mascotAvatar } from '../../../../shared/bot-avatar'
-import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup, BotGroupPrepareRotationResult } from '../../../../shared/bots/bot-group'
+import { mascotAvatar, type BotMascotId } from '../../../../shared/bot-avatar'
+import type { Bot, BotAgent } from '../../../../shared/bot-types'
+import type {
+  BotGroup,
+  BotGroupMemberCapacityStatus,
+  BotGroupPrepareRotationResult
+} from '../../../../shared/bots/bot-group'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import { BotGroupSessionRotationDialog } from './BotGroupSessionRotationDialog'
 
-const BOT_PM: Bot = {
-  ...fixtureCos,
-  id: 'bot-pm',
-  name: 'PM',
-  folder: 'pm',
-  folderWorkspaceId: 'fw-pm',
-  agent: 'claude',
-  avatar: mascotAvatar('G1')
+function makeBot(id: string, name: string, mascot: BotMascotId): Bot {
+  return {
+    ...fixtureCos,
+    id,
+    name,
+    folder: name.toLowerCase(),
+    folderWorkspaceId: `fw-${id}`,
+    agent: 'claude',
+    avatar: mascotAvatar(mascot)
+  }
 }
 
-const BOT_FRONTEND: Bot = {
-  ...fixtureCos,
-  id: 'bot-fe',
-  name: 'Frontend',
-  folder: 'frontend',
-  folderWorkspaceId: 'fw-fe',
-  agent: 'claude',
-  avatar: mascotAvatar('A1')
-}
-
-const BOT_BACKEND: Bot = {
-  ...fixtureCos,
-  id: 'bot-be',
-  name: 'Backend',
-  folder: 'backend',
-  folderWorkspaceId: 'fw-be',
-  agent: 'claude',
-  avatar: mascotAvatar('B1')
-}
-
+const BOT_PM = makeBot('bot-pm', 'PM', 'G1')
+const BOT_FRONTEND = makeBot('bot-fe', 'Frontend', 'A1')
+const BOT_BACKEND = makeBot('bot-be', 'Backend', 'B1')
 const FIXTURE_BOTS: Bot[] = [BOT_PM, BOT_FRONTEND, BOT_BACKEND]
 
 const SQUAD_GROUP: BotGroup = {
@@ -76,6 +65,32 @@ const SAMPLE_HANDOFF_MARKDOWN = `## 已完成
 ## 下一步待办
 - 使用 Codex 接力完成时间线分割卡折叠展开与旧会话跳转验证`
 
+function makeCapacity(
+  botId: string,
+  sessionId: string,
+  level: 'green' | 'yellow' | 'red',
+  percentage: number,
+  isRunning = false,
+  agent: BotAgent = 'claude',
+  model?: string
+): BotGroupMemberCapacityStatus {
+  return {
+    botId,
+    sessionId,
+    level,
+    percentage,
+    source: 'report',
+    usedTokens: percentage * 2_000,
+    windowTokens: 200_000,
+    turnCount: 15,
+    charCount: 120_000,
+    isRunning,
+    activeAgent: agent,
+    ...(model ? { activeModel: model } : {}),
+    hasRuntimeOverride: Boolean(model)
+  }
+}
+
 function stubPrepareRotation(result: BotGroupPrepareRotationResult): void {
   stubBots(FIXTURE_BOTS, undefined, {
     groups: [SQUAD_GROUP],
@@ -103,20 +118,7 @@ export const singleMemberOverride = defineFixture({
           nextAgent: 'codex',
           nextModel: 'gpt-5.3-codex',
           inFlight: false,
-          capacity: {
-            botId: BOT_FRONTEND.id,
-            sessionId: 's-fe-1',
-            level: 'red',
-            percentage: 85,
-            source: 'report',
-            usedTokens: 170_000,
-            windowTokens: 200_000,
-            turnCount: 18,
-            charCount: 145_000,
-            isRunning: false,
-            activeAgent: 'claude',
-            hasRuntimeOverride: false
-          }
+          capacity: makeCapacity(BOT_FRONTEND.id, 's-fe-1', 'red', 85)
         }
       ]
     }),
@@ -152,20 +154,7 @@ export const inFlightWarning = defineFixture({
           previousAgent: 'claude',
           nextAgent: 'claude',
           inFlight: true,
-          capacity: {
-            botId: BOT_BACKEND.id,
-            sessionId: 's-be-1',
-            level: 'red',
-            percentage: 88,
-            source: 'report',
-            usedTokens: 176_000,
-            windowTokens: 200_000,
-            turnCount: 20,
-            charCount: 162_000,
-            isRunning: true,
-            activeAgent: 'claude',
-            hasRuntimeOverride: false
-          }
+          capacity: makeCapacity(BOT_BACKEND.id, 's-be-1', 'red', 88, true)
         }
       ]
     }),
@@ -211,20 +200,7 @@ export const wholeGroupPhase = defineFixture({
           previousAgent: 'claude',
           nextAgent: 'claude',
           inFlight: false,
-          capacity: {
-            botId: BOT_PM.id,
-            sessionId: 's-pm-1',
-            level: 'yellow',
-            percentage: 62,
-            source: 'report',
-            usedTokens: 124_000,
-            windowTokens: 200_000,
-            turnCount: 11,
-            charCount: 84_000,
-            isRunning: false,
-            activeAgent: 'claude',
-            hasRuntimeOverride: false
-          }
+          capacity: makeCapacity(BOT_PM.id, 's-pm-1', 'yellow', 62)
         },
         {
           botId: BOT_FRONTEND.id,
@@ -235,21 +211,15 @@ export const wholeGroupPhase = defineFixture({
           nextAgent: 'codex',
           nextModel: 'gpt-5.3-codex',
           inFlight: false,
-          capacity: {
-            botId: BOT_FRONTEND.id,
-            sessionId: 's-fe-1',
-            level: 'red',
-            percentage: 85,
-            source: 'report',
-            usedTokens: 170_000,
-            windowTokens: 200_000,
-            turnCount: 18,
-            charCount: 145_000,
-            isRunning: false,
-            activeAgent: 'codex',
-            activeModel: 'gpt-5.3-codex',
-            hasRuntimeOverride: true
-          }
+          capacity: makeCapacity(
+            BOT_FRONTEND.id,
+            's-fe-1',
+            'red',
+            85,
+            false,
+            'codex',
+            'gpt-5.3-codex'
+          )
         },
         {
           botId: BOT_BACKEND.id,
@@ -259,20 +229,7 @@ export const wholeGroupPhase = defineFixture({
           previousAgent: 'claude',
           nextAgent: 'claude',
           inFlight: false,
-          capacity: {
-            botId: BOT_BACKEND.id,
-            sessionId: 's-be-1',
-            level: 'yellow',
-            percentage: 74,
-            source: 'report',
-            usedTokens: 148_000,
-            windowTokens: 200_000,
-            turnCount: 15,
-            charCount: 118_000,
-            isRunning: false,
-            activeAgent: 'claude',
-            hasRuntimeOverride: false
-          }
+          capacity: makeCapacity(BOT_BACKEND.id, 's-be-1', 'yellow', 74)
         }
       ]
     }),
@@ -280,6 +237,95 @@ export const wholeGroupPhase = defineFixture({
     <div className="h-[620px] bg-background">
       <BotGroupSessionRotationDialog
         group={SQUAD_GROUP}
+        request={{ mode: 'phase' }}
+        bots={FIXTURE_BOTS}
+        onClose={() => {}}
+      />
+    </div>
+  ),
+  interact: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 120))
+  }
+})
+
+export const unmergedWorktreeWarning = defineFixture({
+  width: 600,
+  setup: () =>
+    stubPrepareRotation({
+      currentPhase: 1,
+      nextPhase: 2,
+      handoffMarkdown: `## 已完成
+- 完成阶段 #1 核心契约与 UI 组件开发
+
+## 代码与分支状态
+- Base: \`main\` (\`a1b2c3d\`)
+- @Frontend (\`orca/g-orca/frontend\`): 2 commits ahead of \`main\`
+- @Backend (\`orca/g-orca/backend\`): 1 commit ahead · 2 modified files
+
+## 下一步待办
+- 合入就绪分支或确认同步 \`main\` 开启阶段 #2`,
+      inFlightBotIds: [],
+      targetMembers: [
+        {
+          botId: BOT_PM.id,
+          botName: BOT_PM.name,
+          sessionId: 's-pm-1',
+          roleKind: 'coordinator',
+          previousAgent: 'claude',
+          nextAgent: 'claude',
+          inFlight: false,
+          capacity: makeCapacity(BOT_PM.id, 's-pm-1', 'yellow', 62)
+        },
+        {
+          botId: BOT_FRONTEND.id,
+          botName: BOT_FRONTEND.name,
+          sessionId: 's-fe-1',
+          roleKind: 'coder',
+          roleBranch: 'orca/g-orca/frontend',
+          unmergedCommitCount: 2,
+          dirtyFileCount: 0,
+          previousAgent: 'claude',
+          nextAgent: 'codex',
+          nextModel: 'gpt-5.3-codex',
+          inFlight: false,
+          capacity: makeCapacity(
+            BOT_FRONTEND.id,
+            's-fe-1',
+            'red',
+            85,
+            false,
+            'codex',
+            'gpt-5.3-codex'
+          )
+        },
+        {
+          botId: BOT_BACKEND.id,
+          botName: BOT_BACKEND.name,
+          sessionId: 's-be-1',
+          roleKind: 'coder',
+          roleBranch: 'orca/g-orca/backend',
+          unmergedCommitCount: 1,
+          dirtyFileCount: 2,
+          previousAgent: 'claude',
+          nextAgent: 'claude',
+          inFlight: false,
+          capacity: makeCapacity(BOT_BACKEND.id, 's-be-1', 'yellow', 74)
+        }
+      ]
+    }),
+  render: () => (
+    <div className="h-[740px] bg-background">
+      <BotGroupSessionRotationDialog
+        group={{
+          ...SQUAD_GROUP,
+          projectConfig: {
+            targetWorkspaceId: 'worktree:orca::/workspace/orca',
+            repoId: 'orca',
+            baseBranch: 'main',
+            isolationMode: 'role-worktree',
+            currentPhase: 1
+          }
+        }}
         request={{ mode: 'phase' }}
         bots={FIXTURE_BOTS}
         onClose={() => {}}

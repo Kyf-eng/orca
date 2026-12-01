@@ -57,7 +57,7 @@ export function botGroupContext(
       : remoteMemberAsked(message, remoteKey)
   )
   const lines = eligibleMessages.slice(Math.max(seen, 0)).flatMap((message, index) =>
-    message.rotation
+    message.rotation || message.mergeEvent
       ? []
       : [
           ...(seen !== -1 && index === 0

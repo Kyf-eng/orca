@@ -74,11 +74,39 @@ export async function closeBotGroupSessions(
   await Promise.allSettled(sessions.map((member) => closeMemberChat(groups.runtime, member)))
 }
 
+export async function snapshotFrozenGroupJournals(
+  groups: BotGroupRuntime,
+  groupId: string,
+  leaving: readonly Pick<BotGroupMember, 'sessionId'>[]
+): Promise<Map<string, ReturnType<typeof indexBotGroupJournal>>> {
+  const frozen = new Map<string, ReturnType<typeof indexBotGroupJournal>>()
+  if (leaving.length === 0) {
+    return frozen
+  }
+  const messages = groups.store.messages(groupId, Number.MAX_SAFE_INTEGER)
+  let host: Awaited<ReturnType<typeof requireStructuredHost>> | null = null
+  for (const { sessionId } of leaving) {
+    const operationIds = messages.flatMap((message) =>
+      message.turns.flatMap((turn) => (turn.sessionId === sessionId ? [turn.operationId] : []))
+    )
+    if (operationIds.length === 0) {
+      continue
+    }
+    host ??= await requireStructuredHost(groups.runtime)
+    const { snapshot } = await (
+      await host.journalReads(sessionId)
+    ).operationWindow({ operationIds })
+    frozen.set(sessionId, indexBotGroupJournal(snapshot))
+  }
+  return frozen
+}
+
 /** Saves `next` as the following revision; members it dropped keep their turns frozen as
  *  they stood, and their sessions close. A default that left falls back to mentions only. */
 export async function retireBotGroupMembers(
   groups: BotGroupRuntime,
-  next: BotGroup
+  next: BotGroup,
+  preCapturedFrozen?: ReadonlyMap<string, ReturnType<typeof indexBotGroupJournal>>
 ): Promise<BotGroup> {
   const previous = groups.store.get(next.id)
   const { replyMode } = next
@@ -103,22 +131,7 @@ export async function retireBotGroupMembers(
     groups.changed()
     return group
   }
-  const frozen = new Map<string, ReturnType<typeof indexBotGroupJournal>>()
-  const messages = groups.store.messages(group.id, Number.MAX_SAFE_INTEGER)
-  let host: Awaited<ReturnType<typeof requireStructuredHost>> | null = null
-  for (const { sessionId } of leaving) {
-    const operationIds = messages.flatMap((message) =>
-      message.turns.flatMap((turn) => (turn.sessionId === sessionId ? [turn.operationId] : []))
-    )
-    if (operationIds.length === 0) {
-      continue
-    }
-    host ??= await requireStructuredHost(groups.runtime)
-    const { snapshot } = await (
-      await host.journalReads(sessionId)
-    ).operationWindow({ operationIds })
-    frozen.set(sessionId, indexBotGroupJournal(snapshot))
-  }
+  const frozen = preCapturedFrozen ?? (await snapshotFrozenGroupJournals(groups, group.id, leaving))
   groups.store.transaction(() => {
     groups.store.put(group)
     for (const message of groups.store.messages(group.id, Number.MAX_SAFE_INTEGER)) {

@@ -11,7 +11,12 @@ export const BOT_GROUP_META_OPS = [
   'getHandoffCard',
   'listHandoffCards',
   'latestHandoffCard',
-  'deleteGroupHandoffCards'
+  'deleteGroupHandoffCards',
+  'saveRoleBranchRecord',
+  'getRoleBranchRecord',
+  'listRoleBranchRecords',
+  'deleteRoleBranchRecord',
+  'deleteGroupRoleBranchRecords'
 ] as const satisfies readonly (keyof BotGroupMetaStore)[]
 
 export type BotGroupMetaOp = (typeof BOT_GROUP_META_OPS)[number]

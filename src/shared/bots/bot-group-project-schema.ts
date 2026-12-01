@@ -38,7 +38,8 @@ export const BotGroupProjectConfigSchema = lazyZodSchema(() =>
     repoId: z.string().min(1).optional(),
     baseBranch: z.string().min(1).optional(),
     isolationMode: BotGroupIsolationModeSchema,
-    mergePolicy: BotGroupMergePolicySchema.optional(),
+    mergePolicy: BotGroupMergePolicySchema.optional().catch(undefined),
+    verifyCommand: z.string().min(1).max(2048).optional().catch(undefined),
     currentPhase: z.number().int().positive().optional()
   })
 )
@@ -49,10 +50,18 @@ export const BotGroupProjectBindingInputSchema = lazyZodSchema(() =>
     targetWorkspaceId: ProjectTargetWorkspaceIdSchema,
     repoId: z.string().min(1).optional(),
     baseBranch: z.string().min(1).optional(),
-    isolationMode: BotGroupIsolationModeSchema.optional()
+    isolationMode: BotGroupIsolationModeSchema.optional(),
+    mergePolicy: BotGroupMergePolicySchema.optional(),
+    verifyCommand: z.string().max(2048).nullable().optional()
   })
 )
 export type BotGroupProjectBindingInput = z.infer<typeof BotGroupProjectBindingInputSchema>
+
+export function resolveBotGroupMergePolicy(
+  projectConfig: { mergePolicy?: BotGroupMergePolicy } | null | undefined
+): BotGroupMergePolicy {
+  return projectConfig?.mergePolicy ?? 'manual-confirm'
+}
 
 export const BotGroupInitProjectGit = lazyZodSchema(() =>
   z.object({

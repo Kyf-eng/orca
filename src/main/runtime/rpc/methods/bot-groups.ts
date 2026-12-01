@@ -3,8 +3,11 @@ import {
   BotGroupCreate,
   BotGroupInitProjectGit,
   BotGroupListHandoffCards,
+  BotGroupMergeRoleBranch,
   BotGroupPrepareRotation,
   BotGroupRead,
+  BotGroupRequestReview,
+  BotGroupRoleBranchesQuery,
   BotGroupRotateSession,
   BotGroupSend,
   BotGroupSquadTemplateDelete,
@@ -233,6 +236,33 @@ export const BOT_GROUP_METHODS = [
     handler: async (params, context) => {
       assertBotGroupOwner(context)
       return runtimeBotGroups(context.runtime).listHandoffCards(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.roleBranches',
+    permission: 'workspace',
+    params: BotGroupRoleBranchesQuery,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).roleBranches(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.requestReview',
+    permission: 'workspace',
+    params: BotGroupRequestReview,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).requestReview(params)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.mergeRoleBranch',
+    permission: 'workspace',
+    params: BotGroupMergeRoleBranch,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      return runtimeBotGroups(context.runtime).mergeRoleBranch(params)
     }
   })
 ]

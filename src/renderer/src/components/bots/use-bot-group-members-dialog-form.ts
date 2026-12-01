@@ -8,7 +8,9 @@ import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot } from '../../../../shared/bot-types'
 import {
   normalizeBotGroupProjectWorkspaceKey,
+  resolveBotGroupMergePolicy,
   type BotGroup,
+  type BotGroupMergePolicy,
   type BotGroupReplyMode,
   type BotGroupRoleKind,
   type BotGroupSquadTemplate
@@ -30,6 +32,7 @@ import {
   suggestGroupName,
   toggleBotGroupMemberSelection
 } from './bot-group-members-dialog-save'
+import { deriveBotGroupProjectFormFlags } from './bot-group-project-binding-submit'
 import {
   deriveBotGroupDialogRoster,
   groupMemberKeys,
@@ -76,6 +79,12 @@ export function useBotGroupMembersDialogForm(props: {
   const [replyModeOverride, setReplyModeOverride] = useState<BotGroupReplyMode | null>(null)
   const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null)
   const [nonGitChoice, setNonGitChoice] = useState<NonGitPlainFolderChoice>('init-git')
+  const [mergePolicy, setMergePolicy] = useState<BotGroupMergePolicy>(() =>
+    resolveBotGroupMergePolicy(group?.projectConfig)
+  )
+  const [verifyCommand, setVerifyCommand] = useState(
+    () => group?.projectConfig?.verifyCommand ?? ''
+  )
   const [gitInitError, setGitInitError] = useState<string | null>(null)
   const [initializingGit, setInitializingGit] = useState(false)
   const [query, setQuery] = useState('')
@@ -132,20 +141,28 @@ export function useBotGroupMembersDialogForm(props: {
     : (selectedProject?.name.slice(0, BOT_GROUP_NAME_MAX_LENGTH) ??
       suggestGroupName(roster.picked.map((bot) => bot.name)))
 
-  const projectChanged = savedProjectKey !== selectedProjectKey
+  const projectFlags = deriveBotGroupProjectFormFlags({
+    group,
+    savedProjectKey,
+    selectedProjectKey,
+    selectedProject,
+    nonGitChoice,
+    mergePolicy,
+    verifyCommand,
+    effectiveRoles
+  })
+  const { projectChanged, needsNonGitPrompt, mergeSettingsChanged, effectiveMergePolicy } =
+    projectFlags
   const unchanged = isBotGroupEditUnchanged({
     group,
     savedKeys,
     effectiveName,
     order: roster.order,
     projectChanged,
+    mergeSettingsChanged,
     effectiveReplyMode,
     effectiveRoles
   })
-  const needsNonGitPrompt =
-    selectedProject?.kind === 'plain-folder' &&
-    Boolean(selectedProject.folderWorkspaceId) &&
-    (!group || projectChanged)
 
   const toggle = (bot: Bot) => {
     const next = toggleBotGroupMemberSelection({
@@ -161,6 +178,7 @@ export function useBotGroupMembersDialogForm(props: {
     setReplyModeOverride(next.replyMode)
     setPopped(next.popped)
   }
+
   const selectProjectKey = (next: WorkspaceKey | null) => {
     setSelectedProjectKey(next)
     setGitInitError(null)
@@ -202,13 +220,6 @@ export function useBotGroupMembersDialogForm(props: {
     }
   }
 
-  const handleDeleteTemplate = (id: string) => {
-    void squadTemplates
-      .removeTemplate(id)
-      .then(() => appliedTemplateId === id && setAppliedTemplateId(null))
-      .catch((err: unknown) => toast.error(botErrorText(err)))
-  }
-
   const save = async (overrideChoice?: NonGitPlainFolderChoice) => {
     if (saving || roster.missing || unchanged) {
       return
@@ -229,6 +240,9 @@ export function useBotGroupMembersDialogForm(props: {
         effectiveRoles,
         selectedProject,
         projectChanged,
+        mergeSettingsChanged,
+        mergePolicy: effectiveMergePolicy,
+        verifyCommand,
         needsNonGitPrompt,
         nonGitChoice: overrideChoice ?? nonGitChoice,
         setInitializingGit,
@@ -258,6 +272,10 @@ export function useBotGroupMembersDialogForm(props: {
     selectedProject,
     squadTemplates,
     needsNonGitPrompt,
+    usesRoleWorktrees: projectFlags.usesRoleWorktrees,
+    hasReviewer: projectFlags.hasReviewer,
+    mergePolicy: effectiveMergePolicy,
+    verifyCommand,
     nonGitChoice,
     gitInitError,
     initializingGit,
@@ -268,21 +286,24 @@ export function useBotGroupMembersDialogForm(props: {
     error,
     suggestion,
     unchanged,
-    setName: (next: string) => {
-      setUserEditedName(true)
-      setName(next)
-    },
+    setName: (next: string) => (setUserEditedName(true), setName(next)),
     selectProjectKey,
-    setNonGitChoice: (next: NonGitPlainFolderChoice) => {
-      setNonGitChoice(next)
+    setMergePolicy,
+    setVerifyCommand,
+    setNonGitChoice: (next: NonGitPlainFolderChoice) => (
+      setNonGitChoice(next),
       setGitInitError(null)
-    },
+    ),
     setQuery,
     markFilterUsed: () => setFilterUsed(true),
     toggle,
     applyTemplate,
     handleSaveDefaultTemplate,
-    handleDeleteTemplate,
+    handleDeleteTemplate: (id: string) =>
+      void squadTemplates
+        .removeTemplate(id)
+        .then(() => appliedTemplateId === id && setAppliedTemplateId(null))
+        .catch((err: unknown) => toast.error(botErrorText(err))),
     save
   }
 }

@@ -291,3 +291,52 @@ export const nonGitFolderPrompt = m2ProjectScene(folderWorkspaceKey(SPECS_FOLDER
 export const nonGitFolderInitError = m2ProjectScene(folderWorkspaceKey(SPECS_FOLDER.id), {
   failGitInit: true
 })
+
+/** 9 · M4 Git role-worktree group settings with Auto-merge after review and `pnpm test` verify command. */
+export const mergePolicySettings = defineFixture({
+  width: 560,
+  store: {
+    repos: [ORCA_REPO],
+    worktreesByRepo: { orca: [ORCA_MAIN] },
+    folderWorkspaces: [SPECS_FOLDER]
+  },
+  setup: () => {
+    setBotHostListing({ hosts: [{ hostId: 'local', state: 'live' }], updateNeeded: [] })
+    stubBots(here, PURPOSES, {
+      templates: [DEFAULT_SQUAD_TEMPLATE]
+    })
+  },
+  render: () => (
+    <ConfirmationDialogProvider>
+      <BotGroupMembersDialog
+        group={{
+          id: 'g-orca',
+          name: 'orca',
+          hostId: 'local',
+          revision: 2,
+          folder: 'group-orca',
+          folderWorkspaceId: 'fw-g-orca',
+          createdAt: 1,
+          replyMode: { kind: 'bot', botId: 'star' },
+          members: [
+            { botId: 'star', sessionId: 's-star', roleKind: 'coordinator' },
+            { botId: 'notes', sessionId: 's-notes', roleKind: 'coder' },
+            { botId: 'reviewer', sessionId: 's-rev', roleKind: 'reviewer' }
+          ],
+          projectConfig: {
+            targetWorkspaceId: worktreeWorkspaceKey(ORCA_MAIN.id),
+            repoId: 'orca',
+            baseBranch: 'main',
+            isolationMode: 'role-worktree',
+            mergePolicy: 'auto-after-review',
+            verifyCommand: 'pnpm test'
+          }
+        }}
+        onClose={() => {}}
+      />
+    </ConfirmationDialogProvider>
+  ),
+  interact: async () => {
+    await pause(120)
+  }
+})

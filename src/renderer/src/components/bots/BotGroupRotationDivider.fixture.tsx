@@ -1,11 +1,18 @@
+import { cn } from '@/lib/class-names'
 import { defineFixture } from '../../component-fixtures/component-fixture'
 import { stubBots } from '../../component-fixtures/fixture-bots'
 import { fixtureCos } from '../../component-fixtures/fixture-bot-panel'
 import { mascotAvatar } from '../../../../shared/bot-avatar'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup, BotGroupRotationEvent } from '../../../../shared/bots/bot-group'
+import type {
+  BotGroup,
+  BotGroupMergeEvent,
+  BotGroupRotationEvent
+} from '../../../../shared/bots/bot-group'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
+import { worktreeWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import { NATIVE_CHAT_APPEARANCE_ROOT_CLASS } from '../native-chat/appearance/native-chat-appearance-style'
+import { BotGroupMergeDivider } from './BotGroupMergeDivider'
 import { BotGroupRotationDivider } from './BotGroupRotationDivider'
 
 const BOT_PM: Bot = {
@@ -56,10 +63,48 @@ const SQUAD_GROUP: BotGroup = {
       botId: BOT_FRONTEND.id,
       sessionId: 's-fe-2',
       roleKind: 'coder',
+      roleBranch: 'orca/g-orca/frontend',
+      roleWorktreeWorkspaceId: worktreeWorkspaceKey('orca::/orca-worktrees/g-orca-frontend'),
       runtimeOverride: { agent: 'codex', model: 'gpt-5.3-codex' }
     },
-    { botId: BOT_BACKEND.id, sessionId: 's-be-2', roleKind: 'coder' }
+    {
+      botId: BOT_BACKEND.id,
+      sessionId: 's-be-2',
+      roleKind: 'coder',
+      roleBranch: 'orca/g-orca/backend',
+      roleWorktreeWorkspaceId: worktreeWorkspaceKey('orca::/orca-worktrees/g-orca-backend')
+    }
   ]
+}
+
+const BRANCH_MERGED_EVENT: BotGroupMergeEvent = {
+  kind: 'branch_merged',
+  coderBotId: BOT_FRONTEND.id,
+  coderBotName: BOT_FRONTEND.name,
+  roleBranch: 'orca/g-orca/frontend',
+  baseBranch: 'main',
+  mergedCommitSha: 'a1b2c3d4e5f60718',
+  aheadCount: 3,
+  syncedBotIds: [BOT_BACKEND.id],
+  reviewerBotId: 'bot-rev',
+  reviewerBotName: 'Reviewer',
+  verifyCommand: 'pnpm test',
+  verifyExitCode: 0
+}
+
+const MERGE_CONFLICT_EVENT: BotGroupMergeEvent = {
+  kind: 'merge_conflict',
+  coderBotId: BOT_BACKEND.id,
+  coderBotName: BOT_BACKEND.name,
+  roleBranch: 'orca/g-orca/backend',
+  baseBranch: 'main',
+  conflictFiles: [
+    'src/shared/bots/bot-group-merge-schema.ts',
+    'src/main/bots/bot-group-merge-controller.ts'
+  ],
+  bouncedToBotId: BOT_BACKEND.id,
+  bouncedToBotName: BOT_BACKEND.name,
+  mainCheckoutClean: true
 }
 
 const SINGLE_ROTATED_COLLAPSED: BotGroupRotationEvent = {
@@ -128,7 +173,10 @@ export const timeline = defineFixture({
   render: () => (
     <div className="bg-background p-4">
       <div
-        className={`${NATIVE_CHAT_APPEARANCE_ROOT_CLASS} space-y-5 rounded-lg border border-border bg-chat-canvas px-6 py-5`}
+        className={cn(
+          NATIVE_CHAT_APPEARANCE_ROOT_CLASS,
+          'space-y-5 rounded-lg border border-border bg-chat-canvas px-6 py-5'
+        )}
       >
         <div className="rounded-lg border border-chat-user-border bg-chat-user-surface px-3.5 py-2.5 text-sm text-chat-foreground">
           @Frontend Context is getting full on Claude — let’s rotate your session to Codex and keep
@@ -167,7 +215,10 @@ export const previousSessionsMenuOpen = defineFixture({
   render: () => (
     <div className="h-64 bg-background p-4">
       <div
-        className={`${NATIVE_CHAT_APPEARANCE_ROOT_CLASS} space-y-5 rounded-lg border border-border bg-chat-canvas px-6 py-5`}
+        className={cn(
+          NATIVE_CHAT_APPEARANCE_ROOT_CLASS,
+          'space-y-5 rounded-lg border border-border bg-chat-canvas px-6 py-5'
+        )}
       >
         <BotGroupRotationDivider
           group={SQUAD_GROUP}
@@ -185,4 +236,39 @@ export const previousSessionsMenuOpen = defineFixture({
     trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await new Promise((resolve) => setTimeout(resolve, 150))
   }
+})
+
+export const mergeAndConflictTimeline = defineFixture({
+  width: 760,
+  setup: () => stubBots(FIXTURE_BOTS, undefined, { groups: [SQUAD_GROUP] }),
+  render: () => (
+    <div className="bg-background p-4">
+      <div
+        className={cn(
+          NATIVE_CHAT_APPEARANCE_ROOT_CLASS,
+          'space-y-5 rounded-lg border border-border bg-chat-canvas px-6 py-5'
+        )}
+      >
+        <div className="text-sm text-chat-foreground">
+          <span className="font-medium text-chat-foreground-strong">@Reviewer:</span> Diff looks
+          solid and unit checks pass. Ready to merge into main.
+        </div>
+
+        <BotGroupMergeDivider group={SQUAD_GROUP} event={BRANCH_MERGED_EVENT} />
+
+        <div className="text-sm text-chat-foreground">
+          <span className="font-medium text-chat-foreground-strong">@Backend:</span> Submitting my
+          merge controller branch next.
+        </div>
+
+        <BotGroupMergeDivider group={SQUAD_GROUP} event={MERGE_CONFLICT_EVENT} />
+
+        <div className="text-sm text-chat-foreground">
+          <span className="font-medium text-chat-foreground-strong">@Backend:</span> Rebasing onto{' '}
+          <span className="font-mono text-xs">main@a1b2c3d</span> inside my worktree and re-running
+          review now.
+        </div>
+      </div>
+    </div>
+  )
 })
