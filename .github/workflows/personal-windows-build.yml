@@ -1,0 +1,139 @@
+name: Personal Windows Build
+
+on:
+  push:
+    branches:
+      - build/personal-desktop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    if: github.repository != 'stablyai/orca'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_WIN_ADHOC: '1'
+      JOBS: max
+      NODE_OPTIONS: --max-old-space-size=4096
+
+    steps:
+      - name: Enable parallel checkout and disable MSBuild file tracking
+        shell: bash
+        run: |
+          git config --global checkout.workers 0
+          echo 'TrackFileAccess=false' >> "$GITHUB_ENV"
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Resolve packaging version
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_version="$(node -p "require('./package.json').version")"
+          stamp="$(date -u +%Y%m%d%H%M%S)"
+          version="${base_version}-adhoc.${stamp}"
+          echo "ORCA_ADHOC_BUILD_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "ORCA_BUILD_COMMIT=${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "Building Orca Windows package version: ${version} (${GITHUB_SHA})"
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: true
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Resolve electron-builder download versions
+        id: eb-versions
+        shell: bash
+        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >> "$GITHUB_OUTPUT"
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-builder-win-${{ steps.eb-versions.outputs.versions }}
+          restore-keys: |
+            electron-builder-win-
+
+      - name: Prune stale Electron downloads
+        shell: bash
+        run: if [ -f config/scripts/electron-installation/prune-electron-download-cache.mjs ]; then node config/scripts/electron-installation/prune-electron-download-cache.mjs; fi
+
+      - name: Install root dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Verify dev-channel packaging identity
+        shell: bash
+        run: node config/scripts/desktop-distribution/channel-policy/verify-dev-channel-packaging.mjs --channel=adhoc --platform=win32
+
+      - name: Build desktop, native helpers, and web bundles
+        shell: bash
+        run: |
+          pnpm build:release
+        env:
+          ORCA_RELEASE_JAVASCRIPT_BUILD_IDENTITY: dev
+          ORCA_DIAGNOSTICS_TOKEN_URL: https://orca.dev/diagnostics/token
+
+      - name: Package Windows NSIS installer
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 30
+          max_attempts: 2
+          retry_wait_seconds: 30
+          command: node $(if (Test-Path config/scripts/native-build/node-addons/ensure-native-runtime.mjs) { "config/scripts/native-build/node-addons/ensure-native-runtime.mjs" } else { "config/scripts/ensure-native-runtime.mjs" }) --runtime=electron; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
+        env:
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+
+      - name: Validate Windows installer output
+        shell: bash
+        run: |
+          set -euo pipefail
+          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml; do
+            if [[ ! -s "dist/$required" ]]; then
+              echo "::error::Missing or empty Windows artifact: $required"
+              exit 1
+            fi
+          done
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-windows-setup-${{ github.sha }}
+          path: |
+            dist/orca-windows-setup.exe
+            dist/orca-windows-setup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
