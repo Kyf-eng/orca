@@ -68,7 +68,19 @@ export function botFailureMessage(error: unknown): string | null {
 
 /** The host's own words for a refusal, translated when it sent a code. */
 export function botErrorText(error: unknown): string {
-  return botFailureMessage(error) ?? (error instanceof Error ? error.message : String(error))
+  const failure = botFailureMessage(error)
+  if (failure) {
+    return failure
+  }
+  const refusal = readAgentSessionErrorRefusal(error)
+  if (refusal) {
+    const host = error instanceof RuntimeRpcCallError ? error.target : undefined
+    return botRefusalText(
+      refusal,
+      host && structuredAgentSessionTargetPlace(useAppStore.getState(), host, translate)
+    )
+  }
+  return error instanceof Error ? error.message : String(error)
 }
 
 // A sentence for people: capital first, end punctuation, and no snake_case code inside.

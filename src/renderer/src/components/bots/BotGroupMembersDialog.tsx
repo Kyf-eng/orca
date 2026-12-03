@@ -56,12 +56,14 @@ export function BotGroupMembersDialog({
         purpose={form.purposes.get(key) ?? null}
         on={!unavailable && form.effectiveSelected.includes(key)}
         pop={!unavailable && form.popped === key}
+        role={form.effectiveRoles[bot.id] ?? null}
         disabled={form.saving || unavailable}
         describedBy={unavailable ? 'bot-group-same-computer' : undefined}
         showHost={group !== undefined && form.manyHosts}
         hostLabel={hostLabel}
         compact={!group}
         onToggle={() => form.toggle(bot)}
+        onRoleChange={(nextRole) => form.setMemberRole(bot.id, nextRole)}
       />
     )
   }
@@ -155,6 +157,10 @@ export function BotGroupMembersDialog({
             candidates={form.projectCandidates}
             selectedKey={form.selectedProjectKey}
             onSelectKey={form.selectProjectKey}
+            onBrowseLocalFolder={
+              form.canBrowseLocalFolder ? () => void form.browseLocalFolder() : undefined
+            }
+            browsingFolder={form.browsingFolder}
             disabled={form.saving}
             autoFocus={focusProjectPicker}
           />

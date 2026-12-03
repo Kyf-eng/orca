@@ -52,6 +52,8 @@ export const BotCreate = lazyZodSchema(() =>
     launch: BotLaunchSchema.optional(),
     /** Absent, its chats follow the native chat permission default. */
     permissionMode: z.enum(AGENT_CHAT_PERMISSION_MODES).optional(),
+    /** Optional custom folder on this host where the bot's chats run; absent uses its Bot Home. */
+    workingDirectory: z.string().trim().min(1).max(4096).optional(),
     /** Absent, the bot gets a random mascot. */
     avatar: SettableBotAvatar.optional(),
     /** Absent, the mascot's own sky blue. */
@@ -142,6 +144,8 @@ export const BotUpdate = lazyZodSchema(() =>
         sidebarOrder: z.number().int().nonnegative().optional(),
         /** null clears the override. */
         permissionMode: z.enum(AGENT_CHAT_PERMISSION_MODES).nullable().optional(),
+        /** null clears the custom working folder so chats return to Bot Home. */
+        workingDirectory: z.string().trim().min(1).max(4096).nullable().optional(),
         /** null clears it; a new agent without one clears it too, since it belongs to the old agent. */
         launch: BotLaunchSchema.nullable().optional(),
         notifications: BotNotificationsSchema.optional(),

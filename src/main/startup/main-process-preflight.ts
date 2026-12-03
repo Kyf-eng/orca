@@ -29,6 +29,7 @@ import {
   getDevInstanceIdentity,
   shouldApplyPreReadyAppName
 } from './profile-startup/dev-instance-identity'
+import { configurePersonalDesktopKeychain } from './profile-startup/personal-desktop-keychain'
 import { configureLinuxDevShmUsage } from './linux-runtime/linux-dev-shm-policy'
 import {
   isStartupDiagnosticsEnabled,
@@ -213,6 +214,8 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   // Electron fixes the Keychain service name before ready; dev userData is already pinned so renaming cannot shift it.
   if (state.devInstanceIdentity && shouldApplyPreReadyAppName(state.devInstanceIdentity)) {
     app.setName(state.devInstanceIdentity.appName)
+  } else {
+    configurePersonalDesktopKeychain(app, getCanonicalUserDataPath())
   }
   state.startupDiagnosticsEnabled = isStartupDiagnosticsEnabled()
   if (state.startupDiagnosticsEnabled) {

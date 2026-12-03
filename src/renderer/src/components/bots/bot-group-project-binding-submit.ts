@@ -62,10 +62,11 @@ export function deriveBotGroupProjectFormFlags(args: {
   effectiveRoles: Readonly<Record<string, string>>
 }) {
   const projectChanged = args.savedProjectKey !== args.selectedProjectKey
-  const needsNonGitPrompt =
-    args.selectedProject?.kind === 'plain-folder' &&
-    Boolean(args.selectedProject.folderWorkspaceId) &&
-    (!args.group || projectChanged)
+  const canInitNonGit =
+    (args.selectedProject?.kind === 'plain-folder' &&
+      Boolean(args.selectedProject.folderWorkspaceId)) ||
+    (args.selectedProject?.kind === 'folder-repo' && Boolean(args.selectedProject.repoId))
+  const needsNonGitPrompt = canInitNonGit && (!args.group || projectChanged)
   const usesRoleWorktrees = usesRoleWorktreesForSelection({
     group: args.group,
     selectedProject: args.selectedProject,
@@ -122,13 +123,15 @@ export async function resolveBotGroupProjectBindingInput(
     mergePolicy: mergeSettings.mergePolicy,
     verifyCommand: trimmedVerify ? trimmedVerify : null
   }
-  if (nonGitChoice === 'init-git' && project.folderWorkspaceId) {
+  const initTargetId =
+    project.folderWorkspaceId ?? (project.repoId ? `repo:${project.repoId}` : null)
+  if (nonGitChoice === 'init-git' && initTargetId) {
     setInitializingGit(true)
     try {
       const initialized = await callBotRpc<BotGroupInitProjectGitResult>(
         { hostId },
         'bots.groups.initProjectGit',
-        { folderWorkspaceId: project.folderWorkspaceId }
+        { folderWorkspaceId: initTargetId }
       )
       const runtimeEnvironmentId = runtimeTargetEnvironmentId(botHostTarget(hostId))
       const state = useAppStore.getState()

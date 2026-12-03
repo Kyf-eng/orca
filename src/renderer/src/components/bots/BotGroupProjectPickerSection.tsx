@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bookmark, Check, Folder, FolderGit2, Trash2 } from 'lucide-react'
+import { Bookmark, Check, Folder, FolderGit2, FolderOpen, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -42,12 +42,16 @@ export function BotGroupProjectPicker({
   candidates,
   selectedKey,
   onSelectKey,
+  onBrowseLocalFolder,
+  browsingFolder,
   disabled,
   autoFocus
 }: {
   candidates: readonly BotGroupProjectCandidate[]
   selectedKey: WorkspaceKey | null
   onSelectKey: (next: WorkspaceKey | null) => void
+  onBrowseLocalFolder?: () => void
+  browsingFolder?: boolean
   disabled?: boolean
   autoFocus?: boolean
 }): React.JSX.Element {
@@ -60,64 +64,84 @@ export function BotGroupProjectPicker({
   return (
     <div className="space-y-1">
       <Label htmlFor="bot-group-project-select">{t('bots.groups.project.label', 'Project')}</Label>
-      <Select
-        value={selectedKey ?? UNBOUND_PROJECT_VALUE}
-        disabled={disabled}
-        onValueChange={(value) =>
-          onSelectKey(
-            value !== UNBOUND_PROJECT_VALUE && parseWorkspaceKey(value)
-              ? normalizeBotGroupProjectWorkspaceKey(value)
-              : null
-          )
-        }
-      >
-        <SelectTrigger
-          id="bot-group-project-select"
-          size="sm"
-          autoFocus={autoFocus}
-          className="w-full"
-          aria-label={t('bots.groups.project.label', 'Project')}
+      <div className="flex items-center gap-1.5">
+        <Select
+          value={selectedKey ?? UNBOUND_PROJECT_VALUE}
+          disabled={disabled || browsingFolder}
+          onValueChange={(value) =>
+            onSelectKey(
+              value !== UNBOUND_PROJECT_VALUE && parseWorkspaceKey(value)
+                ? normalizeBotGroupProjectWorkspaceKey(value)
+                : null
+            )
+          }
         >
-          <SelectValue
-            placeholder={t('bots.groups.project.none', 'No project (Standalone group)')}
-          />
-        </SelectTrigger>
-        <SelectContent position="popper">
-          <SelectItem value={UNBOUND_PROJECT_VALUE}>
-            <span className="text-muted-foreground">
-              {t('bots.groups.project.none', 'No project (Standalone group)')}
-            </span>
-          </SelectItem>
-          {gitProjects.length > 0 ? (
-            <>
-              <SelectSeparator />
-              <SelectGroup>
-                <SelectLabel>{t('bots.groups.project.gitProjects', 'Git projects')}</SelectLabel>
-                {gitProjects.map((project) => (
-                  <SelectItem key={project.workspaceKey} value={project.workspaceKey}>
-                    <FolderGit2 className="size-3.5 text-muted-foreground" />
-                    <span className="truncate">{project.name}</span>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </>
-          ) : null}
-          {folderProjects.length > 0 ? (
-            <>
-              <SelectSeparator />
-              <SelectGroup>
-                <SelectLabel>{t('bots.groups.project.folderWorkspaces', 'Folders')}</SelectLabel>
-                {folderProjects.map((project) => (
-                  <SelectItem key={project.workspaceKey} value={project.workspaceKey}>
-                    <Folder className="size-3.5 text-muted-foreground" />
-                    <span className="truncate">{project.name}</span>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </>
-          ) : null}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            id="bot-group-project-select"
+            size="sm"
+            autoFocus={autoFocus}
+            className="min-w-0 flex-1"
+            aria-label={t('bots.groups.project.label', 'Project')}
+          >
+            <SelectValue
+              placeholder={t('bots.groups.project.none', 'No project (Standalone group)')}
+            />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            <SelectItem value={UNBOUND_PROJECT_VALUE}>
+              <span className="text-muted-foreground">
+                {t('bots.groups.project.none', 'No project (Standalone group)')}
+              </span>
+            </SelectItem>
+            {gitProjects.length > 0 ? (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>{t('bots.groups.project.gitProjects', 'Git projects')}</SelectLabel>
+                  {gitProjects.map((project) => (
+                    <SelectItem key={project.workspaceKey} value={project.workspaceKey}>
+                      <FolderGit2 className="size-3.5 text-muted-foreground" />
+                      <span className="truncate">{project.name}</span>
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            ) : null}
+            {folderProjects.length > 0 ? (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>{t('bots.groups.project.folderWorkspaces', 'Folders')}</SelectLabel>
+                  {folderProjects.map((project) => (
+                    <SelectItem key={project.workspaceKey} value={project.workspaceKey}>
+                      <Folder className="size-3.5 text-muted-foreground" />
+                      <span className="truncate">{project.name}</span>
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            ) : null}
+          </SelectContent>
+        </Select>
+        {onBrowseLocalFolder ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            disabled={disabled || browsingFolder}
+            data-bot-group-browse-folder=""
+            onClick={onBrowseLocalFolder}
+          >
+            {browsingFolder ? (
+              <LoadingSpinner className="size-3.5" />
+            ) : (
+              <FolderOpen className="size-3.5" />
+            )}
+            {t('bots.groups.project.browseFolder', 'Browse…')}
+          </Button>
+        ) : null}
+      </div>
     </div>
   )
 }

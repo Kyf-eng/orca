@@ -5,15 +5,11 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useBots } from '@/lib/bot-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { botRefKey } from '@/lib/bot-hosts'
-import type { Bot } from '../../../../shared/bot-types'
 import {
   normalizeBotGroupProjectWorkspaceKey,
   resolveBotGroupMergePolicy,
   type BotGroup,
-  type BotGroupMergePolicy,
-  type BotGroupReplyMode,
-  type BotGroupRoleKind,
-  type BotGroupSquadTemplate
+  type BotGroupMergePolicy
 } from '../../../../shared/bots/bot-group'
 import { BOT_GROUP_NAME_MAX_LENGTH } from '../../../../shared/bots/bot-group-pick'
 import {
@@ -24,15 +20,16 @@ import type { WorkspaceKey } from '../../../../shared/workspace/identity/workspa
 import { botErrorText } from './bot-presentation'
 import {
   GIT_INIT_ABORTED,
-  initialMemberRoles,
   openCreatedBotGroup,
   persistDefaultSquadTemplate,
-  resolveSquadTemplateKeysAndRoles,
   submitBotGroupMembersDialog,
-  suggestGroupName,
-  toggleBotGroupMemberSelection
+  suggestGroupName
 } from './bot-group-members-dialog-save'
 import { deriveBotGroupProjectFormFlags } from './bot-group-project-binding-submit'
+import {
+  useBotGroupLocalFolderBrowse,
+  useBotGroupMemberSelectionState
+} from './bot-group-local-folder-pick'
 import {
   deriveBotGroupDialogRoster,
   groupMemberKeys,
@@ -71,13 +68,6 @@ export function useBotGroupMembersDialogForm(props: {
   )
   const [name, setName] = useState(group?.name ?? '')
   const [userEditedName, setUserEditedName] = useState(group !== undefined)
-  const [selected, setSelected] = useState<string[]>(savedKeys)
-  const [userTouchedSelection, setUserTouchedSelection] = useState(group !== undefined)
-  const [memberRoles, setMemberRoles] = useState<Record<string, BotGroupRoleKind>>(() =>
-    initialMemberRoles(group)
-  )
-  const [replyModeOverride, setReplyModeOverride] = useState<BotGroupReplyMode | null>(null)
-  const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null)
   const [nonGitChoice, setNonGitChoice] = useState<NonGitPlainFolderChoice>('init-git')
   const [mergePolicy, setMergePolicy] = useState<BotGroupMergePolicy>(() =>
     resolveBotGroupMergePolicy(group?.projectConfig)
@@ -89,37 +79,42 @@ export function useBotGroupMembersDialogForm(props: {
   const [initializingGit, setInitializingGit] = useState(false)
   const [query, setQuery] = useState('')
   const [filterUsed, setFilterUsed] = useState(false)
-  const [popped, setPopped] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const purposes = useBotPurposes()
 
-  const activeHostId: ExecutionHostId =
-    group?.hostId ??
-    allBots.find((b) => selected.includes(botRefKey(b)))?.hostId ??
-    LOCAL_EXECUTION_HOST_ID
+  const squadTemplates = useBotGroupSquadTemplates(group?.hostId ?? LOCAL_EXECUTION_HOST_ID)
+  const selection = useBotGroupMemberSelectionState({
+    group,
+    savedKeys,
+    allBots,
+    defaultTemplate: squadTemplates.defaultTemplate,
+    noMatchingBotsText: t(
+      'bots.groups.templates.noMatchingBots',
+      'None of this template’s bots exist here.'
+    ),
+    resolveHostId: (selectedKeys): ExecutionHostId =>
+      group?.hostId ??
+      allBots.find((b) => selectedKeys.includes(botRefKey(b)))?.hostId ??
+      LOCAL_EXECUTION_HOST_ID
+  })
+  const {
+    activeHostId,
+    effectiveSelected,
+    effectiveRoles,
+    effectiveReplyMode,
+    effectiveTemplateId
+  } = selection
+
   const projectCandidates = useBotGroupProjectCandidates(
     activeHostId,
     listedBots,
     listedGroups,
     group?.projectConfig
   )
-  const squadTemplates = useBotGroupSquadTemplates(activeHostId)
   const selectedProject =
     projectCandidates.find((entry) => entry.workspaceKey === selectedProjectKey) ?? null
 
-  const prefilledTemplate = !group && !userTouchedSelection ? squadTemplates.defaultTemplate : null
-  const prefilled = useMemo(
-    () => resolveSquadTemplateKeysAndRoles(prefilledTemplate, allBots, activeHostId),
-    [prefilledTemplate, allBots, activeHostId]
-  )
-
-  const effectiveSelected = prefilled?.keys ?? selected
-  const effectiveRoles = prefilled?.roles ?? memberRoles
-  const effectiveReplyMode =
-    prefilledTemplate && prefilled ? prefilledTemplate.replyMode : replyModeOverride
-  const effectiveTemplateId =
-    prefilledTemplate && prefilled ? prefilledTemplate.id : appliedTemplateId
   const effectiveName =
     !group && !userEditedName && !name && initialProjectWorkspaceKey && selectedProject
       ? selectedProject.name.slice(0, BOT_GROUP_NAME_MAX_LENGTH)
@@ -164,44 +159,21 @@ export function useBotGroupMembersDialogForm(props: {
     effectiveRoles
   })
 
-  const toggle = (bot: Bot) => {
-    const next = toggleBotGroupMemberSelection({
-      bot,
-      effectiveSelected,
-      effectiveRoles,
-      effectiveReplyMode
-    })
-    setUserTouchedSelection(true)
-    setAppliedTemplateId(null)
-    setSelected(next.selected)
-    setMemberRoles(next.roles)
-    setReplyModeOverride(next.replyMode)
-    setPopped(next.popped)
-  }
-
-  const selectProjectKey = (next: WorkspaceKey | null) => {
+  const selectProjectKey = (next: WorkspaceKey | null, fallbackName?: string) => {
     setSelectedProjectKey(next)
     setGitInitError(null)
     if (!group && !userEditedName) {
       const proj = next ? projectCandidates.find((entry) => entry.workspaceKey === next) : null
-      setName(proj ? proj.name.slice(0, BOT_GROUP_NAME_MAX_LENGTH) : '')
+      const candidateName = proj?.name ?? fallbackName ?? ''
+      setName(candidateName ? candidateName.slice(0, BOT_GROUP_NAME_MAX_LENGTH) : '')
     }
   }
 
-  const applyTemplate = (template: BotGroupSquadTemplate) => {
-    const resolved = resolveSquadTemplateKeysAndRoles(template, allBots, activeHostId)
-    if (!resolved) {
-      toast.error(
-        t('bots.groups.templates.noMatchingBots', 'None of this template’s bots exist here.')
-      )
-      return
-    }
-    setUserTouchedSelection(true)
-    setSelected(resolved.keys)
-    setMemberRoles(resolved.roles)
-    setReplyModeOverride(template.replyMode)
-    setAppliedTemplateId(template.id)
-  }
+  const { browsingFolder, browseLocalFolder } = useBotGroupLocalFolderBrowse({
+    candidates: projectCandidates,
+    saving,
+    onPicked: selectProjectKey
+  })
 
   const handleSaveDefaultTemplate = async () => {
     const id = await persistDefaultSquadTemplate({
@@ -216,7 +188,7 @@ export function useBotGroupMembersDialogForm(props: {
       savedToastText: t('bots.groups.templates.savedToast', 'Saved as default squad template')
     })
     if (id) {
-      setAppliedTemplateId(id)
+      selection.setAppliedTemplateId(id)
     }
   }
 
@@ -263,8 +235,12 @@ export function useBotGroupMembersDialogForm(props: {
   return {
     canMix,
     manyHosts,
+    canBrowseLocalFolder:
+      activeHostId === LOCAL_EXECUTION_HOST_ID && Boolean(window.api?.repos?.pickFolder),
+    browsingFolder,
     ...roster,
     effectiveSelected,
+    effectiveRoles,
     effectiveName,
     effectiveTemplateId,
     projectCandidates,
@@ -280,14 +256,16 @@ export function useBotGroupMembersDialogForm(props: {
     gitInitError,
     initializingGit,
     query,
-    popped,
+    popped: selection.popped,
     purposes,
     saving,
     error,
     suggestion,
     unchanged,
     setName: (next: string) => (setUserEditedName(true), setName(next)),
-    selectProjectKey,
+    selectProjectKey: (next: WorkspaceKey | null) => selectProjectKey(next),
+    browseLocalFolder,
+    setMemberRole: selection.setMemberRole,
     setMergePolicy,
     setVerifyCommand,
     setNonGitChoice: (next: NonGitPlainFolderChoice) => (
@@ -296,13 +274,13 @@ export function useBotGroupMembersDialogForm(props: {
     ),
     setQuery,
     markFilterUsed: () => setFilterUsed(true),
-    toggle,
-    applyTemplate,
+    toggle: selection.toggle,
+    applyTemplate: selection.applyTemplate,
     handleSaveDefaultTemplate,
     handleDeleteTemplate: (id: string) =>
       void squadTemplates
         .removeTemplate(id)
-        .then(() => appliedTemplateId === id && setAppliedTemplateId(null))
+        .then(() => selection.appliedTemplateId === id && selection.setAppliedTemplateId(null))
         .catch((err: unknown) => toast.error(botErrorText(err))),
     save
   }

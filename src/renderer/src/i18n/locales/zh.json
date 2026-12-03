@@ -29662,7 +29662,44 @@
       "starting": "正在启动…",
       "notStarted": "尚未启动",
       "renameThreadNeedsHostUpdate": "需要先更新 {{host}} 上的 Orca，才能重命名话题",
-      "pickLocalBot": "请选择此电脑上的 bot"
+      "pickLocalBot": "请选择此电脑上的 bot",
+      "project": {
+        "label": "关联项目",
+        "none": "不关联项目（独立群组）",
+        "gitProjects": "Git 项目",
+        "folderWorkspaces": "本地文件夹",
+        "browseFolder": "选择文件夹…"
+      },
+      "bindToProjectMenu": "绑定项目…",
+      "changeProjectMenu": "更换项目…",
+      "roles": {
+        "selectAria": "{{name}} 的角色",
+        "none": "无角色",
+        "coordinator": "协调者",
+        "coder": "编码者",
+        "reviewer": "审查者"
+      },
+      "nonGit": {
+        "title": "“{{name}}”还不是 Git 仓库",
+        "description": "可初始化 Git 让各角色使用独立分支，或按顺序轮流使用同一文件夹。",
+        "modeLabel": "文件夹协作模式",
+        "optionInitTitle": "初始化 Git",
+        "recommended": "推荐",
+        "initializing": "正在初始化 Git 仓库…",
+        "optionInitBody": "自动运行 git init 并创建初始提交，以便各 bot 使用独立分支。",
+        "optionSerializedTitle": "不初始化 Git（串行共享文件夹）",
+        "optionSerializedBody": "每次仅运行一个 bot 回合，防止并发修改同一目录文件。"
+      },
+      "templates": {
+        "pick": "小队模板",
+        "savedHeading": "已保存的小队模板",
+        "defaultBadge": "默认",
+        "delete": "删除所选模板",
+        "saveDefault": "设为默认模板",
+        "noMatchingBots": "此模板中的 bot 在当前电脑上均不存在。",
+        "defaultName": "默认小队",
+        "savedToast": "已保存为默认小队模板"
+      }
     },
     "settingsView": {
       "pathCopied": "路径已复制",
@@ -29715,7 +29752,14 @@
       },
       "youAndOthers_other": "你和另外 {{count}} 人",
       "shareAction": "分享",
-      "sharingOn": "已开启"
+      "sharingOn": "已开启",
+      "workingFolder": "工作文件夹",
+      "workingFolderDefault": "默认专属目录 ({{path}})",
+      "resetWorkingFolder": "恢复默认工作文件夹",
+      "resetFolder": "恢复默认",
+      "changeFolder": "更换…",
+      "chooseFolder": "选择文件夹…",
+      "workingFolderSameAsHome": "默认专属目录"
     },
     "cloudSignIn": {
       "automationScheduledOnly": "仅按计划运行：未登录 Orca 期间，事件触发已暂停",

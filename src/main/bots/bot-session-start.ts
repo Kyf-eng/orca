@@ -15,6 +15,7 @@ import { createBackgroundStructuredAgentSession } from '../runtime/rpc/methods/s
 import { createStructuredAgentSessionForWorktree } from '../runtime/rpc/methods/structured-sessions/creation/structured-agent-session-create'
 import { botMessageBody, type BotRunFields } from './bot-run-message-body'
 import { BotSessionRefusedError } from './bot-session-refused-error'
+import { resolveConfiguredBotSessionTarget } from './bot-configured-working-directory'
 import {
   assertPhysicalHomeWorkingDirectory,
   matchesBotSessionTarget,
@@ -88,16 +89,29 @@ export async function startBotSession(
     actsFor?: BotConversationActsFor
     /** Background work that cancels instead of installing the host once it is shutting down. */
     refuseDuringShutdown?: true
+    /** Keep Bot Home even when `bot.workingDirectory` is set (e.g. standalone unbound group rooms). */
+    useBotHome?: true
   } & InProcessCreateOptions = {}
 ): Promise<string> {
   if (runtime.bots?.isDeleting?.(bot.id)) {
     throw new Error('bot_not_found')
   }
+  const configuredTarget =
+    input.worktree === undefined &&
+    input.workingDirectory === undefined &&
+    !input.useBotHome &&
+    bot.workingDirectory
+      ? await resolveConfiguredBotSessionTarget(runtime, bot)
+      : undefined
+  const effectiveInput: BotSessionTarget = configuredTarget ?? input
   const allBots = runtime.bots?.list?.() ?? [bot]
-  const prelim = validateBotSessionTarget(bot, input, { allBots, deferHomeDirectoryCheck: true })
+  const prelim = validateBotSessionTarget(bot, effectiveInput, {
+    allBots,
+    deferHomeDirectoryCheck: true
+  })
   const resolvedTarget = await runtime.resolveRuntimeFileTarget?.(prelim.worktree).catch(() => null)
   const resolvedWorkspaceId = resolvedTarget?.worktree.id
-  const { worktree, workingDirectory } = validateBotSessionTarget(bot, input, {
+  const { worktree, workingDirectory } = validateBotSessionTarget(bot, effectiveInput, {
     allBots,
     deferHomeDirectoryCheck: true,
     ...(resolvedWorkspaceId ? { resolvedWorkspaceId } : {})

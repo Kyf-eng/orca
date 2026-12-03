@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 90
     env:
       ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_PERSONAL_DESKTOP: '1'
       ORCA_WIN_ADHOC: '1'
       JOBS: max
       NODE_OPTIONS: --max-old-space-size=4096

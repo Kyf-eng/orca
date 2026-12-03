@@ -7,6 +7,7 @@ import { runtimeBotChats } from '../../../bots/bot-chat-session'
 import { ownerOnly } from './bots-caller-gates'
 import { createBotFromShare } from '../../../bots/sharing/bot-share-create'
 import { botTemplateCreation, createBotFromTemplate } from '../../../bots/bot-template-create'
+import { prepareBotWorkingDirectory } from '../../../bots/bot-configured-working-directory'
 import { botShareCreateDeps } from './bots-share-create-deps'
 import { defineMethod, InvalidArgumentError } from '../core'
 
@@ -25,6 +26,10 @@ export const BOT_CREATE_METHOD = defineMethod({
       context,
       'A bot can’t create a bot. Propose one with `orca bot create --offer`; your owner creates it from the card.'
     )
+    if (params.workingDirectory !== undefined) {
+      const prepared = await prepareBotWorkingDirectory(runtime, params.workingDirectory)
+      params = { ...params, workingDirectory: prepared ?? undefined }
+    }
     let bot
     if (fromShare) {
       bot = await createBotFromShare(botShareCreateDeps(runtime), { ...params, fromShare })

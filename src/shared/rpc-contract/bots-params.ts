@@ -186,6 +186,7 @@ export function applyBotMemberUpdates(
 export function applyBotUpdates(bot: Bot, updates: BotHostUpdates): Bot {
   const {
     permissionMode,
+    workingDirectory,
     launch,
     removeMember,
     removeMembers,
@@ -254,6 +255,11 @@ export function applyBotUpdates(bot: Bot, updates: BotHostUpdates): Bot {
     delete next.permissionMode
   } else if (permissionMode !== undefined) {
     next.permissionMode = permissionMode
+  }
+  if (workingDirectory === null) {
+    delete next.workingDirectory
+  } else if (workingDirectory !== undefined) {
+    next.workingDirectory = workingDirectory
   }
   if (launch) {
     next.launch = launch

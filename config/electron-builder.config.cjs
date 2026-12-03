@@ -142,6 +142,7 @@ const isWinHourly = process.env.ORCA_WIN_HOURLY === '1'
 const isWinAdhoc = process.env.ORCA_WIN_ADHOC === '1'
 const isWinDevChannel = isWinHourly || isWinAdhoc
 const isMacRelease = process.env.ORCA_MAC_RELEASE === '1' || isMacHourly || isMacAdhoc
+const isPersonalDesktop = process.env.ORCA_PERSONAL_DESKTOP === '1'
 const isLinuxArm64Release = process.env.ORCA_LINUX_ARM64_RELEASE === '1'
 const localBuildVersion =
   isMacRelease || isWinDevChannel ? undefined : process.env.ORCA_LOCAL_BUILD_VERSION
@@ -311,11 +312,18 @@ module.exports = {
   protocols: [{ name: 'Orca', schemes: ['orca'] }],
   releaseInfo: createUpdateManifestReleaseInfo(),
   toolsets: { appimage: '1.0.3' },
-  ...(devChannelBuildVersion
-    ? { extraMetadata: { version: devChannelBuildVersion } }
-    : localBuildVersion
-      ? { extraMetadata: { version: localBuildVersion } }
-      : {}),
+  ...(devChannelBuildVersion || localBuildVersion || isPersonalDesktop
+    ? {
+        extraMetadata: {
+          ...(devChannelBuildVersion
+            ? { version: devChannelBuildVersion }
+            : localBuildVersion
+              ? { version: localBuildVersion }
+              : {}),
+          ...(isPersonalDesktop ? { orcaPersonalDesktop: true } : {})
+        }
+      }
+    : {}),
   directories: {
     buildResources: 'resources/build'
   },

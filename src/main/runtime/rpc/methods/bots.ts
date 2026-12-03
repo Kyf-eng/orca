@@ -7,9 +7,7 @@ import {
   BotRoster,
   BotSessionStart,
   BotSkillProjectsScan,
-  BotUpdate,
-  type BotChatResetParams,
-  type BotUpdateParams
+  type BotChatResetParams
 } from '../../../../shared/rpc-contract/bots-params'
 import {
   BotSlackIconUpload,
@@ -24,8 +22,8 @@ import { botOfSession } from '../../../bots/bot-session-tabs'
 import { openEmptyBotChat, runtimeBotChatTreeHost } from '../../../bots/bot-chat-tree-host'
 import { forgetDeletedBotTools } from './bots-tools'
 import { composioBotsOf } from './bots-composio'
-import { ownerOnly } from './bots-caller-gates'
 import { BOT_CREATE_METHOD } from './bots-create'
+import { BOT_UPDATE_METHOD } from './bots-update'
 import { BOT_AGENT_CHOICES_METHOD } from './bots-agent-choices'
 import { BOT_CHATS_METHODS, botChatsSummary, readBotChats } from './bots-chats'
 import { BOT_CHAT_TREE_METHODS } from './bots-chat-tree'
@@ -34,58 +32,16 @@ import { BOT_KICKOFF_METHODS } from './bots-kickoff'
 import { namedOrCallerBot } from './bots-caller-bot'
 import { releaseDeletedBotLinks } from './bots-home-release'
 import { dropUnreadBotRequests } from './orchestration/messaging/bot-request-outcome'
-import { releaseHeldBotMail } from '../../../bots/bot-paused-mail'
 import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
-import { botSkillProjectViews, relinkBotSkills } from '../../../bots/bot-skill-projects'
-import { botOwnSkillsView, linkBotOwnSkills } from '../../../bots/bot-own-skills'
+import { botSkillProjectViews } from '../../../bots/bot-skill-projects'
+import { botOwnSkillsView } from '../../../bots/bot-own-skills'
 import { botHomeFolder } from '../../../bots/bot-home'
+import { resolveConfiguredBotSessionTarget } from '../../../bots/bot-configured-working-directory'
 import { listedBotsFacts } from './bots-list-facts'
 import { normalizeBotSidebarView } from '../../../../shared/bots/bot-sidebar-view'
 import { OWNER_ACTS_FOR } from '../../../../shared/bots/bot-acts-for'
 import { orcaSignInServer } from '../../../bots/orca-sign-in-server'
 import { refuseUnsavedFolderDrafts } from '../../repositories/folder-workspace-deletion'
-
-async function updateBot(params: BotUpdateParams, context: RpcContext) {
-  if (params.updates.slackMirror !== undefined) {
-    ownerOnly(context, 'Only the owner can change what posts to Slack')
-  }
-  const { members, addMembers: added, permissionMode } = params.updates
-  if (members !== undefined || added !== undefined || permissionMode !== undefined) {
-    ownerOnly(context, 'Only your owner changes your Who can ask or permissions, in Orca.')
-  }
-  const bot = await context.runtime.bots.update(params.botId, params.updates)
-  if (params.updates.skillProjects !== undefined) {
-    // Replies after the links and caches change, so a `/` menu opened next lists them.
-    await relinkBotSkills(bot, context.runtime.listRepos())
-  }
-  if (params.updates.agent !== undefined) {
-    void linkBotOwnSkills(botHomeFolder(bot)).catch(() => {})
-  }
-  if (params.updates.paused === true) {
-    await dropUnreadBotRequests(context.runtime, bot.id, 'paused')
-  } else if (params.updates.paused === false && !bot.paused) {
-    // Every resume, not only a seen transition: a pause still being saved reads as unpaused here.
-    releaseHeldBotMail(context.runtime, bot)
-  }
-  const { removeMember, removeMembers = [], addMembers = [] } = params.updates
-  // Who can ask decides who may make this host run commands, so the device that changed it is kept on record.
-  const changes = [
-    ...[...(removeMember ? [removeMember] : []), ...removeMembers].map((key) => ({
-      change: 'removed',
-      key
-    })),
-    ...addMembers.map((member) => ({ change: 'added', key: member }))
-  ]
-  for (const { change, key } of changes) {
-    console.info(`[bots] person ${change} ${change === 'added' ? 'to' : 'from'} Who can ask`, {
-      botId: params.botId,
-      source: key.source ?? 'slack',
-      memberId: key.id,
-      deviceId: context.pairedDeviceId ?? null
-    })
-  }
-  return { bot }
-}
 
 /** New Home Chat: from Orca, a script, or the bot's own Home Chat, whatever started its turn. */
 async function newHomeChat(params: BotChatResetParams, context: RpcContext) {
@@ -191,12 +147,7 @@ export const BOT_METHODS = [
   ...BOT_CHATS_METHODS,
   ...BOT_CHAT_TREE_METHODS,
   ...BOT_MEMORY_METHODS,
-  defineMethod({
-    name: 'bots.update',
-    permission: 'workspace',
-    params: BotUpdate,
-    handler: updateBot
-  }),
+  BOT_UPDATE_METHOD,
   defineMethod({
     name: 'bots.skillProjects.scan',
     permission: 'workspace',
@@ -302,16 +253,22 @@ export const BOT_METHODS = [
         throw new Error('bot_not_found')
       }
       const onAgent = botOnAgent(bot, params.agent)
+      const configuredTarget = await resolveConfiguredBotSessionTarget(runtime, onAgent)
       // Like a blank page: an empty chat already open is the new chat, not one more.
-      const empty = await openEmptyBotChat(runtimeBotChatTreeHost(runtime), onAgent).catch(
-        (error: unknown) => {
-          console.error('[bots] failed to look for an empty chat to reuse:', error)
-          return null
-        }
-      )
+      const empty = configuredTarget
+        ? null
+        : await openEmptyBotChat(runtimeBotChatTreeHost(runtime), onAgent).catch(
+            (error: unknown) => {
+              console.error('[bots] failed to look for an empty chat to reuse:', error)
+              return null
+            }
+          )
       // The owner's own chat, as Home Chat is: recorded so a /clear never leaves it unattributed.
       const actsFor = { actsFor: [...OWNER_ACTS_FOR] }
-      return { sessionId: empty ?? (await startBotSession(runtime, onAgent, { actsFor })) }
+      return {
+        sessionId:
+          empty ?? (await startBotSession(runtime, onAgent, { ...configuredTarget, actsFor }))
+      }
     }
   })
 ]

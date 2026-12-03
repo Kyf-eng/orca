@@ -70,6 +70,7 @@ export async function startBotGroupRoomMembers(
         botId: bot.id,
         sessionId: await startBotSession(groups.runtime, botForGroupMember(bot, runtimeOverride), {
           ...effectiveTarget,
+          ...(effectiveTarget === undefined ? { useBotHome: true } : {}),
           sessionId: `bot-group-member-${randomUUID()}`,
           background: true
         }),
@@ -131,6 +132,7 @@ export async function spawnRotatedMemberSlot(
     botForGroupMember(bot, nextOverride),
     {
       ...memberTarget,
+      ...(memberTarget === undefined ? { useBotHome: true } : {}),
       sessionId: `bot-group-member-${randomUUID()}`,
       background: true
     }
@@ -227,6 +229,7 @@ export async function recoverClosedSyncCoders(
       botForGroupMember(bot, member.runtimeOverride),
       {
         ...fallbackTarget.memberTarget,
+        ...(fallbackTarget.memberTarget === undefined ? { useBotHome: true } : {}),
         sessionId: `bot-group-member-${randomUUID()}`,
         background: true
       }

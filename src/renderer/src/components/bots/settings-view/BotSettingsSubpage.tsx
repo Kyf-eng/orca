@@ -55,7 +55,7 @@ export function BotSettingsSubpage({
     case 'permissions':
       return <BotPermissionSettings bot={bot} update={update} />
     case 'computer':
-      return <BotComputerPage bot={bot} folderPath={home?.folderPath ?? null} />
+      return <BotComputerPage bot={bot} folderPath={home?.folderPath ?? null} update={update} />
     case 'look-around':
       return <BotLookAroundSection bot={bot} update={update} />
     case 'tidy-up':

@@ -29526,7 +29526,8 @@
         "label": "Project",
         "none": "No project (Standalone group)",
         "gitProjects": "Git projects",
-        "folderWorkspaces": "Folders"
+        "folderWorkspaces": "Folders",
+        "browseFolder": "Browse…"
       },
       "bindToProjectMenu": "Bind to project…",
       "changeProjectMenu": "Change project…",
@@ -29672,6 +29673,13 @@
         "dividerMergeConflictSingle": "Merge conflict on {{branch}} (1 file)",
         "dividerMainCheckoutClean": "Main checkout kept clean",
         "dividerBouncedTo": "Bounced to @{{name}}"
+      },
+      "roles": {
+        "selectAria": "Role for {{name}}",
+        "none": "No role",
+        "coordinator": "Coordinator",
+        "coder": "Coder",
+        "reviewer": "Reviewer"
       }
     },
     "google": {
@@ -31224,7 +31232,14 @@
       "youAndOthers_one": "You and {{count}} other",
       "youAndOthers_other": "You and {{count}} others",
       "shareAction": "Share",
-      "sharingOn": "On"
+      "sharingOn": "On",
+      "workingFolder": "Working folder",
+      "workingFolderDefault": "Bot home ({{path}})",
+      "resetWorkingFolder": "Reset working folder",
+      "resetFolder": "Reset",
+      "changeFolder": "Change…",
+      "chooseFolder": "Choose…",
+      "workingFolderSameAsHome": "Bot home (default)"
     },
     "items": {
       "activity": {

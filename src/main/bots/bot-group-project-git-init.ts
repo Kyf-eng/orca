@@ -2,9 +2,14 @@ import { realpath, stat } from 'node:fs/promises'
 import { runProcess } from '@orca/process-host'
 import type { BotGroupInitProjectGitResult } from '../../shared/bots/bot-group'
 import {
+  getRepoExecutionHostId,
+  LOCAL_EXECUTION_HOST_ID
+} from '../../shared/execution-host/execution-host'
+import {
   folderIdOfSelector,
   worktreeWorkspaceKey
 } from '../../shared/workspace/identity/workspace-scope'
+import { isFolderRepo } from '../../shared/repository/repo-kind'
 import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { nonInteractiveGitEnv } from '../git/command-runner/git-environment/git-process-env'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -55,24 +60,49 @@ export async function initBotGroupProjectGit(
   folderWorkspaceIdInput: string
 ): Promise<BotGroupInitProjectGitResult> {
   const raw = folderWorkspaceIdInput.trim()
-  const folderId = folderIdOfSelector(raw) ?? raw
-  if (!folderId) {
+  if (!raw) {
     throw new Error('Folder workspace id is required.')
   }
 
   const store = runtime.requireStore()
-  const folder = (store.getFolderWorkspaces?.() ?? []).find((entry) => entry.id === folderId)
-  if (!folder) {
-    throw new Error(`Folder workspace not found: ${folderId}`)
+  let cwd: string
+  let displayName: string
+  if (raw.startsWith('repo:')) {
+    const repoId = raw.slice('repo:'.length).trim()
+    const existingRepo = store.getRepo(repoId)
+    if (!existingRepo) {
+      throw new Error(`Project folder not found: ${repoId}`)
+    }
+    if (
+      getRepoExecutionHostId(existingRepo) !== LOCAL_EXECUTION_HOST_ID ||
+      existingRepo.orcadRetained
+    ) {
+      throw new Error('Only local folders can initialize Git here.')
+    }
+    cwd = normalizeBotWorkingDirectory(existingRepo.path)
+    displayName = existingRepo.displayName
+    assertNotManagedBotHomeTarget(runtime, {
+      projectGroupId: existingRepo.projectGroupId ?? undefined,
+      rootPath: cwd
+    })
+  } else {
+    const folderId = folderIdOfSelector(raw) ?? raw
+    if (!folderId) {
+      throw new Error('Folder workspace id is required.')
+    }
+    const folder = (store.getFolderWorkspaces?.() ?? []).find((entry) => entry.id === folderId)
+    if (!folder) {
+      throw new Error(`Folder workspace not found: ${folderId}`)
+    }
+    assertLocalProjectFolderWorkspace(folder)
+    cwd = normalizeBotWorkingDirectory(folder.folderPath)
+    displayName = folder.name
+    assertNotManagedBotHomeTarget(runtime, {
+      folderWorkspaceId: folder.id,
+      projectGroupId: folder.projectGroupId,
+      rootPath: cwd
+    })
   }
-
-  assertLocalProjectFolderWorkspace(folder)
-  const cwd = normalizeBotWorkingDirectory(folder.folderPath)
-  assertNotManagedBotHomeTarget(runtime, {
-    folderWorkspaceId: folder.id,
-    projectGroupId: folder.projectGroupId,
-    rootPath: cwd
-  })
 
   const directoryStat = await stat(cwd).catch(() => null)
   if (!directoryStat?.isDirectory()) {
@@ -123,7 +153,13 @@ export async function initBotGroupProjectGit(
   const branchResult = await runProjectGit(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   const detectedBranch = branchResult.code === 0 ? branchResult.stdout.trim() : ''
 
-  const repo = await runtime.addRepo(cwd, 'git', undefined, folder.name)
+  let repo = await runtime.addRepo(cwd, 'git', undefined, displayName)
+  if (isFolderRepo(repo)) {
+    repo = store.updateRepo?.(repo, { kind: 'git' }) ?? {
+      ...repo,
+      kind: 'git'
+    }
+  }
   let mainWorktreeId = getRepoMainWorktreeId(repo)
   try {
     const resolved = await runtime.resolveRuntimeFileTarget(`id:worktree:${mainWorktreeId}`)

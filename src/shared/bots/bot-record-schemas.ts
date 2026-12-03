@@ -150,6 +150,8 @@ export const BotSchema = lazyZodSchema(() =>
     folder: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
     /** The bot's home folder workspace, in the hidden Bots project group. */
     folderWorkspaceId: z.string().min(1),
+    /** Optional host folder where this bot's chats execute by default; SOUL.md and MEMORY.md remain in Bot Home. */
+    workingDirectory: z.string().min(1).max(4096).optional().catch(undefined),
     agent: z.enum(BOT_AGENTS),
     avatar: z.string().nullable(),
     /** The mascot's tile color; absent or null, its own sky blue. Older hosts drop it. */

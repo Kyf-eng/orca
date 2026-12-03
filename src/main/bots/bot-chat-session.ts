@@ -26,7 +26,9 @@ import {
   type BotRunFields
 } from './bot-run-message-body'
 import { showBotSessionTab } from './bot-session-tab-show'
+import { resolveConfiguredBotSessionTarget } from './bot-configured-working-directory'
 import {
+  botWorkspaceSelector,
   matchesBotSessionTarget,
   preflightBotSessionTarget,
   requireStructuredHost,
@@ -66,6 +68,8 @@ export type BotChatDependencies = {
   host: () => Promise<BotChatHost>
   /** Creates `sessionId` at rest, with its tab, in the bot's home (or `target`); its first message starts it. */
   createChat: (bot: Bot, sessionId: string, target?: BotSessionTarget) => Promise<void>
+  /** Resolves the bot's saved `workingDirectory` into a default `BotSessionTarget` when caller omits `target`. */
+  defaultTarget?: (bot: Bot) => Promise<BotSessionTarget | undefined> | BotSessionTarget | undefined
   /** Resolves and checks create-support for `target` before `reset` closes an existing Chat. */
   preflightTarget?: (bot: Bot, target?: BotSessionTarget) => Promise<unknown>
   /** Resolves a selector (including `path:...`) to its persisted `workspaceId` for target comparison. */
@@ -107,8 +111,9 @@ export function botChatSessions(deps: BotChatDependencies) {
     bot: Bot,
     target?: BotSessionTarget
   ): Promise<string> => {
-    validateBotSessionTarget(bot, target, { allBots: deps.bots.list() })
-    await deps.preflightTarget?.(bot, target)
+    const effectiveTarget = target ?? (await deps.defaultTarget?.(bot))
+    validateBotSessionTarget(bot, effectiveTarget, { allBots: deps.bots.list() })
+    await deps.preflightTarget?.(bot, effectiveTarget)
     if (bot.chatSessionId && host.deps.store.getConversation(bot.chatSessionId)) {
       const closed = await deps.closeChat(bot.chatSessionId)
       if (!closed.stopped) {
@@ -116,7 +121,7 @@ export function botChatSessions(deps: BotChatDependencies) {
       }
     }
     const sessionId = randomUUID()
-    await deps.createChat(bot, sessionId, target)
+    await deps.createChat(bot, sessionId, effectiveTarget)
     // Saved before anything else can fail, so the bot never loses a Chat it made.
     await deps.bots.setChatSession(bot.id, sessionId)
     await carryQueuedMessages(host, bot.chatSessionId, sessionId)
@@ -150,6 +155,23 @@ export function botChatSessions(deps: BotChatDependencies) {
       })
     ) {
       throw new Error('bot_chat_target_conflict')
+    }
+    if (!hasExplicitTarget && deps.defaultTarget) {
+      const configured = await deps.defaultTarget(bot)
+      if (record && (configured !== undefined || record.launchDirectory !== undefined)) {
+        const desired = configured ?? { worktree: botWorkspaceSelector(bot) }
+        const desiredWsId = await deps.resolveWorkspaceId?.(
+          desired.worktree ?? botWorkspaceSelector(bot)
+        )
+        if (
+          !matchesBotSessionTarget(record, bot, desired, {
+            allBots,
+            ...(desiredWsId ? { resolvedWorkspaceId: desiredWsId } : {})
+          })
+        ) {
+          return replace(host, bot, configured)
+        }
+      }
     }
     return record?.provider === bot.agent && (!record.botId || record.botId === bot.id)
       ? record.sessionId
@@ -292,9 +314,10 @@ export function runtimeBotChats(runtime: OrcaRuntimeService) {
   return botChatSessions({
     bots: runtime.bots,
     host: () => requireStructuredHost(runtime),
+    defaultTarget: (bot) => resolveConfiguredBotSessionTarget(runtime, bot),
     preflightTarget: (bot, target) => preflightBotSessionTarget(runtime, bot, target),
     resolveWorkspaceId: async (selector) =>
-      (await runtime.resolveRuntimeFileTarget(selector)).worktree.id,
+      (await runtime.resolveRuntimeFileTarget?.(selector))?.worktree.id,
     createChat: async (bot, sessionId, target) => {
       await startBotSession(runtime, bot, {
         ...target,

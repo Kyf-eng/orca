@@ -33,10 +33,8 @@ import { botMembersFrom, tidyUpSupported, type Bot } from '../../../../../shared
 import { botLookAround, lookAroundSupported } from '../../../../../shared/bots/bot-look-around'
 import { botTidyUp } from '../../../../../shared/bots/bot-tidy-up'
 import type { BotUpdateParams } from '../../../../../shared/rpc-contract/bots-params'
-import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import type { BotHome } from '../../settings/bots/bot-home-files'
 import { useBotMemoryTopicCount } from '../../settings/bots/use-bot-memory-topics'
-import { useBotNotificationToggles } from '../../settings/bots/use-bot-notification-toggles'
 import { botSkillSourceNames, useBotOwnSkills } from '../../settings/bots/use-bot-skill-projects'
 import { useBotPictureSetting } from '../../settings/bots/use-bot-picture-setting'
 import { BotNameInlineEdit } from '../BotNameInlineEdit'
@@ -59,6 +57,7 @@ import { useBotComputerName } from './BotComputerPage'
 import type { BotSettingsPage } from './bot-settings-place'
 import { SettingsControlsOffContext, SettingsInsetGroup, SettingsInsetRow } from './BotSettingsRows'
 import { BotItemsSettingsGroup } from './BotItemsSettingsGroup'
+import { BotNotificationsSettingsGroup, BotWorkingFolderRootRow } from './BotWorkingFolderRow'
 
 type Update = (updates: BotUpdateParams['updates']) => Promise<Bot | null>
 
@@ -232,55 +231,6 @@ function AccessGroup({
   )
 }
 
-function NotificationsGroup({ bot, update }: { bot: Bot; update: Update }): React.JSX.Element {
-  const t = useTranslate()
-  const workspaceId = folderWorkspaceKey(bot.folderWorkspaceId)
-  const notificationsMuted = useAppStore(
-    (s) => s.notificationsMutedByWorktree?.[workspaceId] === true
-  )
-  const toggleWorktreeNotificationsMuted = useAppStore((s) => s.toggleWorktreeNotificationsMuted)
-  const muteLabel = t('settings.bots.muteNotifications', 'Mute notifications')
-  return (
-    <SettingsInsetGroup title={t('settings.bots.notifications', 'Notifications')}>
-      <SettingsInsetRow
-        title={muteLabel}
-        detail={t(
-          'settings.bots.muteNotificationsDescription',
-          'Stop sending system notifications. Unread indicators still appear.'
-        )}
-        wrapDetail
-        end={
-          <BotSettingsSwitch
-            checked={notificationsMuted}
-            aria-label={muteLabel}
-            onCheckedChange={() => toggleWorktreeNotificationsMuted(workspaceId)}
-          />
-        }
-      />
-      {useBotNotificationToggles(bot).map((toggle) => (
-        <SettingsInsetRow
-          key={toggle.key}
-          title={toggle.label}
-          end={
-            <BotSettingsSwitch
-              checked={bot.notifications[toggle.key]}
-              aria-label={toggle.label}
-              onCheckedChange={() =>
-                void update({
-                  notifications: {
-                    ...bot.notifications,
-                    [toggle.key]: !bot.notifications[toggle.key]
-                  }
-                })
-              }
-            />
-          }
-        />
-      ))}
-    </SettingsInsetGroup>
-  )
-}
-
 export function BotSettingsRoot({
   bot,
   home,
@@ -368,6 +318,7 @@ export function BotSettingsRoot({
           page="computer"
           onOpen={() => open('computer')}
         />
+        <BotWorkingFolderRootRow bot={bot} update={update} />
         <SettingsInsetRow
           icon={<Activity />}
           title={t('settings.bots.active', 'Active')}
@@ -385,7 +336,7 @@ export function BotSettingsRoot({
       {home ? <SoulAndMemoryGroup home={home} open={open} /> : null}
       <AccessGroup bot={bot} open={open} />
       <BotSharingGroup bot={bot} open={open} />
-      <NotificationsGroup bot={bot} update={update} />
+      <BotNotificationsSettingsGroup bot={bot} update={update} />
       <div>
         <Button
           variant="ghost-destructive"
